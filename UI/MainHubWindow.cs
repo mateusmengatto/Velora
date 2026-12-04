@@ -369,6 +369,129 @@ public sealed class MainHubWindow : Window
     {
         var root = new StackPanel();
 
+        // 0. Unified Bento Frame / Edge AppBar Mode
+        var wFrame = MakeSectionCard("⊞ Modo Moldura Unificada (Faixa Expandida / AppBar)", "Reúne Barra de Tarefas, Bandeja, Arquivos do Desktop e todos os Widgets dentro de uma única moldura com divisões — reservando espaço do Windows para nenhuma janela ficar por cima");
+        wFrame.Children.Add(MakeToggleRow("Ativar Modo Moldura Unificada", _cfg.FrameModeEnabled, v => { _cfg.FrameModeEnabled = v; Commit(); }));
+        wFrame.Children.Add(MakeChipRow("Posição na Tela", new[]
+        {
+            ("top", "▲ Topo (Faixa Fina)"),
+            ("bottom", "▼ Baixo (Faixa Fina)"),
+            ("left", "◀ Esquerda"),
+            ("right", "▶ Direita"),
+            ("floating", "⊞ Flutuante")
+        }, _cfg.FrameDockEdge, v => { _cfg.FrameDockEdge = v; Commit(); }));
+
+        var frameFlags = new WrapPanel { Margin = new Thickness(0, 4, 0, 6) };
+        frameFlags.Children.Add(MakeInlineCheck("Reservar espaço na tela (janelas NÃO ficam por cima)", _cfg.FrameReserveWorkArea, v => { _cfg.FrameReserveWorkArea = v; Commit(); }));
+        frameFlags.Children.Add(MakeInlineCheck("Incluir Barra de Tarefas & Bandeja", _cfg.FrameIncludeTaskbar, v => { _cfg.FrameIncludeTaskbar = v; Commit(); }));
+        frameFlags.Children.Add(MakeInlineCheck("Incluir Arquivos do Desktop", _cfg.FrameIncludeFiles, v => { _cfg.FrameIncludeFiles = v; Commit(); }));
+        frameFlags.Children.Add(MakeInlineCheck("Ocultar barra nativa do Windows", _cfg.TaskbarHideNative, v => { _cfg.TaskbarHideNative = v; Commit(); }));
+        wFrame.Children.Add(frameFlags);
+
+        wFrame.Children.Add(MakeChipRow("Estilo das Divisões", new[]
+        {
+            ("cards", "Cartões Separados"),
+            ("lines", "Grade com Linhas"),
+            ("seamless", "Vidro Suave")
+        }, _cfg.FrameDividerStyle, v => { _cfg.FrameDividerStyle = v; Commit(); }));
+
+        if (_cfg.FrameDockEdge is "top" or "bottom")
+        {
+            wFrame.Children.Add(MakeSliderRow("Altura da Faixa Fina (Topo / Baixo)", _cfg.FrameBarHeight, 46, 96, v => $"{v:0} px", v => { _cfg.FrameBarHeight = v; Commit(); }));
+        }
+        else if (_cfg.FrameDockEdge is "left" or "right")
+        {
+            wFrame.Children.Add(MakeSliderRow("Largura da Barra Lateral (Esquerda / Direita)", _cfg.FrameSideWidth, 185, 500, v => $"{v:0} px", v => { _cfg.FrameSideWidth = v; Commit(); }));
+            wFrame.Children.Add(MakeSliderRow("Espaçamento entre Divisões", _cfg.FrameGap, 2, 18, v => $"{v:0} px", v => { _cfg.FrameGap = v; Commit(); }));
+        }
+        else
+        {
+            wFrame.Children.Add(MakeChipRow("Layout Flutuante", new[]
+            {
+                ("sidebar", "Lateral (1 Col)"),
+                ("bento2", "Bento (2 Cols)"),
+                ("bento3", "Ultrawide (3 Cols)"),
+                ("strip", "Faixa Horizontal")
+            }, _cfg.FrameLayout, v =>
+            {
+                _cfg.FrameLayout = v;
+                _cfg.FrameWidth = v switch { "sidebar" => 310, "bento2" => 580, "bento3" => 860, "strip" => 1260, _ => 580 };
+                Commit();
+            }));
+            double maxFrameW = Math.Max(600, SystemParameters.WorkArea.Width - 60);
+            wFrame.Children.Add(MakeSliderRow("Largura da Moldura Flutuante", Math.Min(_cfg.FrameWidth, maxFrameW), 270, maxFrameW, v => $"{v:0} px", v => { _cfg.FrameWidth = v; Commit(); }));
+            wFrame.Children.Add(MakeSliderRow("Espaçamento entre Divisões", _cfg.FrameGap, 2, 20, v => $"{v:0} px", v => { _cfg.FrameGap = v; Commit(); }));
+            wFrame.Children.Add(MakeSliderRow("Escala", _cfg.FrameScale, 0.7, 1.5, v => $"{v:0.00}x", v => { _cfg.FrameScale = v; Commit(); }));
+        }
+
+        // Customizer list for slot order & span
+        wFrame.Children.Add(new TextBlock { Text = "Ordem das Divisões (ou clique em ✎ direto na barra):", FontSize = 11, Foreground = _theme.TextMutedBrush, Margin = new Thickness(0, 8, 0, 5) });
+        var slotList = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
+        for (int i = 0; i < _cfg.FrameSlots.Count; i++)
+        {
+            int idx = i;
+            var slot = _cfg.FrameSlots[i];
+            string lbl = slot.Id switch
+            {
+                "taskbar" => "🪟 Tarefas",
+                "files" => "📁 Arquivos",
+                "clock" => "⏱ Relógio",
+                "weather" => "⛅ Clima",
+                "system" => "⚡ Sistema",
+                "player" => "🎵 Player",
+                "calendar" => "📅 Calendário",
+                "notes" => "📝 Notas",
+                _ => slot.Id
+            };
+            var pill = new Border
+            {
+                Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(8, 4, 6, 4),
+                CornerRadius = new CornerRadius(10),
+                Background = new SolidColorBrush(ThemePalette.WithAlpha(_theme.Bg, 155)),
+                BorderBrush = new SolidColorBrush(ThemePalette.WithAlpha(_theme.Border, 145)),
+                BorderThickness = new Thickness(1)
+            };
+            var pr = new StackPanel { Orientation = WpfOrientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            pr.Children.Add(new TextBlock { Text = lbl, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = _theme.TextPrimaryBrush, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
+
+            var bUp = MakeTopGlyphBtn("‹", "Mover antes", () =>
+            {
+                if (idx > 0) { (_cfg.FrameSlots[idx], _cfg.FrameSlots[idx - 1]) = (_cfg.FrameSlots[idx - 1], _cfg.FrameSlots[idx]); Commit(); }
+            });
+            bUp.Width = 22; bUp.Height = 20; bUp.Margin = new Thickness(1, 0, 1, 0);
+            var bDn = MakeTopGlyphBtn("›", "Mover depois", () =>
+            {
+                if (idx < _cfg.FrameSlots.Count - 1) { (_cfg.FrameSlots[idx], _cfg.FrameSlots[idx + 1]) = (_cfg.FrameSlots[idx + 1], _cfg.FrameSlots[idx]); Commit(); }
+            });
+            bDn.Width = 22; bDn.Height = 20; bDn.Margin = new Thickness(1, 0, 2, 0);
+            pr.Children.Add(bUp); pr.Children.Add(bDn);
+
+            if (_cfg.FrameDockEdge == "floating")
+            {
+                var bSpan = MakeTopGlyphBtn(slot.Span >= 2 ? "2×" : "1×", "Alternar largura (1 ou 2 colunas)", () =>
+                {
+                    slot.Span = slot.Span >= 2 ? 1 : 2;
+                    Commit();
+                });
+                bSpan.Width = 26; bSpan.Height = 20; bSpan.Margin = new Thickness(1, 0, 0, 0);
+                if (slot.Span >= 2) { bSpan.Background = _theme.AccentGradient(); bSpan.Foreground = _theme.OnAccentBrush; }
+                pr.Children.Add(bSpan);
+            }
+
+            pill.Child = pr;
+            slotList.Children.Add(pill);
+        }
+        wFrame.Children.Add(slotList);
+
+        var frameBtns = new StackPanel { Orientation = WpfOrientation.Horizontal };
+        frameBtns.Children.Add(MakeActionButton("↺ Restaurar Ordem Automática", () =>
+        {
+            _cfg.FrameSlots = AppConfig.DefaultFrameSlots();
+            Commit();
+        }, false));
+        wFrame.Children.Add(frameBtns);
+        root.Children.Add(WrapCard(wFrame));
+
         // 1. Clock
         var w1 = MakeSectionCard("⏱ Relógio do Desktop", "Tipografia editorial ou anel radial");
         w1.Children.Add(MakeToggleRow("Ativar Relógio", _cfg.ClockEnabled, v => { _cfg.ClockEnabled = v; Commit(); }));
@@ -416,16 +539,56 @@ public sealed class MainHubWindow : Window
         w3.Children.Add(MakeSliderRow("Escala", _cfg.WeatherScale, 0.6, 1.8, v => $"{v:0.00}x", v => { _cfg.WeatherScale = v; Commit(); }));
         root.Children.Add(WrapCard(w3));
 
-        // 4. Calendar + Notes + Player + Folder
-        var w4 = MakeSectionCard("📅 Calendário, Notas, Player & Caixa de Pasta", "Organize sua produtividade direto no papel de parede");
+        // 4. Calendar + Notes + Player
+        var w4 = MakeSectionCard("📅 Calendário, Notas & Player", "Organize sua produtividade direto no papel de parede");
         w4.Children.Add(MakeToggleRow("Ativar Calendário", _cfg.CalendarEnabled, v => { _cfg.CalendarEnabled = v; Commit(); }));
         w4.Children.Add(MakeChipRow("Estilo Calendário", new[] { ("month", "Mês"), ("day", "Dia"), ("line", "Semana") }, _cfg.CalendarStyle, v => { _cfg.CalendarStyle = v; Commit(); }));
         w4.Children.Add(MakeToggleRow("Ativar Notas & Tarefas Interativas", _cfg.NotesEnabled, v => { _cfg.NotesEnabled = v; Commit(); }));
-        w4.Children.Add(MakeToggleRow("Ativar Widget Player (Vinil / Rádio / Local)", _cfg.PlayerEnabled, v => { _cfg.PlayerEnabled = v; Commit(); }));
+        w4.Children.Add(MakeToggleRow("Ativar Widget Player (Spotify / Vinil / Rádio)", _cfg.PlayerEnabled, v => { _cfg.PlayerEnabled = v; Commit(); }));
         w4.Children.Add(MakeChipRow("Estilo Player", new[] { ("vinyl", "Vinil Giratório"), ("card", "Cartão"), ("compact", "Compacto") }, _cfg.PlayerStyle, v => { _cfg.PlayerStyle = v; Commit(); }));
-        w4.Children.Add(MakeToggleRow("Ativar Caixa de Pasta no Desktop", _cfg.FolderEnabled, v => { _cfg.FolderEnabled = v; Commit(); }));
-        var fldRow = new StackPanel { Orientation = WpfOrientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
-        fldRow.Children.Add(MakeActionButton("📁 Escolher Pasta da Caixa", () =>
+        root.Children.Add(WrapCard(w4));
+
+        // 5. Desktop Folder Dock (macOS Style + File Type Grouping)
+        var w5 = MakeSectionCard("📁 Visualizador de Desktop (Dock macOS & Agrupamento)", "Agrupa arquivos por tipo (.exe, .pdf, Pastas, Imagens...) em barra horizontal com ícones reais e rolagem");
+        w5.Children.Add(MakeToggleRow("Ativar Dock / Visualizador de Desktop", _cfg.FolderEnabled, v => { _cfg.FolderEnabled = v; Commit(); }));
+        w5.Children.Add(MakeChipRow("Visualização", new[]
+        {
+            ("dock", "Barra Dock (macOS)"),
+            ("grouped", "Faixas por Tipo"),
+            ("grid", "Grade Clássica")
+        }, _cfg.FolderViewMode, v => { _cfg.FolderViewMode = v; Commit(); }));
+        w5.Children.Add(MakeChipRow("Agrupamento de Arquivos", new[]
+        {
+            ("category", "Por Categoria (Apps, Pastas, PDF, Imagens...)"),
+            ("extension", "Por Extensão (.exe, .lnk, .pdf, .png...)"),
+            ("none", "Sem Agrupar")
+        }, _cfg.FolderGroupBy, v => { _cfg.FolderGroupBy = v; Commit(); }));
+        double maxDockW = Widgets.FolderWidget.MaxScreenDockWidth(_cfg.FolderScale);
+        w5.Children.Add(MakeSliderRow("Largura da Barra Dock", Math.Min(_cfg.FolderDockWidth, maxDockW), 380, maxDockW, v => $"{v:0} px", v => { _cfg.FolderDockWidth = v; Commit(); }));
+        var widthQuickRow = new StackPanel { Orientation = WpfOrientation.Horizontal, Margin = new Thickness(0, 2, 0, 6) };
+        widthQuickRow.Children.Add(MakeActionButton("↔ Expandir Tela Toda", () =>
+        {
+            _cfg.FolderDockWidth = Widgets.FolderWidget.MaxScreenDockWidth(_cfg.FolderScale);
+            _cfg.FolderX = 0.0;
+            Commit();
+        }, primary: true));
+        var compactW = MakeActionButton("Compacta (780 px)", () =>
+        {
+            _cfg.FolderDockWidth = 780;
+            _cfg.FolderX = 0.27;
+            Commit();
+        }, primary: false);
+        compactW.Margin = new Thickness(8, 0, 0, 0);
+        widthQuickRow.Children.Add(compactW);
+        w5.Children.Add(widthQuickRow);
+        w5.Children.Add(MakeSliderRow("Escala dos Ícones", _cfg.FolderScale, 0.7, 1.5, v => $"{v:0.00}x", v => { _cfg.FolderScale = v; Commit(); }));
+        var dockFlags = new WrapPanel { Margin = new Thickness(0, 6, 0, 6) };
+        dockFlags.Children.Add(MakeInlineCheck("Mostrar nomes dos arquivos", _cfg.FolderShowLabels, v => { _cfg.FolderShowLabels = v; Commit(); }));
+        dockFlags.Children.Add(MakeInlineCheck("Incluir ícones do Desktop Público", _cfg.FolderIncludePublicDesktop, v => { _cfg.FolderIncludePublicDesktop = v; Commit(); }));
+        w5.Children.Add(dockFlags);
+
+        var fldRow = new StackPanel { Orientation = WpfOrientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
+        fldRow.Children.Add(MakeActionButton("📁 Escolher Pasta", () =>
         {
             using var dlg = new System.Windows.Forms.FolderBrowserDialog { SelectedPath = _cfg.FolderPath };
             if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK)
@@ -435,9 +598,17 @@ public sealed class MainHubWindow : Window
                 Commit();
             }
         }, primary: false));
+        var resetDesk = MakeActionButton("🖥 Usar Desktop", () =>
+        {
+            _cfg.FolderPath = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            _cfg.FolderEnabled = true;
+            Commit();
+        }, primary: false);
+        resetDesk.Margin = new Thickness(8, 0, 0, 0);
+        fldRow.Children.Add(resetDesk);
         fldRow.Children.Add(new TextBlock { Text = _cfg.FolderPath, Foreground = _theme.TextMutedBrush, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) });
-        w4.Children.Add(fldRow);
-        root.Children.Add(WrapCard(w4));
+        w5.Children.Add(fldRow);
+        root.Children.Add(WrapCard(w5));
 
         return root;
     }
@@ -723,6 +894,59 @@ public sealed class MainHubWindow : Window
     private UIElement BuildSystemTab()
     {
         var root = new StackPanel();
+
+        // NEW: Windows Taskbar as a Widget (Both Native Pill/Glass + Floating Island Replacement)
+        var cBar = MakeSectionCard("🪟 Barra de Tarefas Estilo Widget", "Transforme a barra nativa do Windows em ilha/vidro OU use a Barra Flutuante do Velora (com restauração automática ao sair)");
+        cBar.Children.Add(MakeChipRow("Estilo da Barra Nativa do Windows", new[]
+        {
+            ("default", "Padrão Windows"),
+            ("transparent", "Transparente"),
+            ("acrylic", "Acrílico (Tema)"),
+            ("pill", "Ilha Arredondada (Widget)")
+        }, _cfg.NativeTaskbarStyle, v =>
+        {
+            _cfg.NativeTaskbarStyle = v;
+            Commit();
+            TaskbarStylerService.ApplyNativeTaskbar(_cfg, _theme, force: true);
+        }));
+        if (_cfg.NativeTaskbarStyle == "pill")
+        {
+            cBar.Children.Add(MakeSliderRow("Largura da Ilha Nativa", _cfg.NativeTaskbarPillPercent, 0.38, 0.96, v => $"{v * 100:0}% da tela", v =>
+            {
+                _cfg.NativeTaskbarPillPercent = v;
+                _cfg.Save();
+                TaskbarStylerService.ApplyNativeTaskbar(_cfg, _theme, force: true);
+            }));
+        }
+
+        cBar.Children.Add(new Border { Height = 1, Background = new SolidColorBrush(ThemePalette.WithAlpha(_theme.Border, 100)), Margin = new Thickness(0, 10, 0, 10) });
+
+        cBar.Children.Add(MakeToggleRow("Ativar Velora Taskbar Widget (Ilha Flutuante com Apps Abertos, Iniciar, Spotify e Relógio)", _cfg.TaskbarWidgetEnabled, v => { _cfg.TaskbarWidgetEnabled = v; Commit(); }));
+        cBar.Children.Add(MakeChipRow("Posição da Barra Flutuante", new[]
+        {
+            ("bottom", "Rodapé Central"),
+            ("top", "Topo Central"),
+            ("free", "Livre (Arrastável)")
+        }, _cfg.TaskbarWidgetDock, v => { _cfg.TaskbarWidgetDock = v; Commit(); }));
+        cBar.Children.Add(MakeSliderRow("Escala da Barra Flutuante", _cfg.TaskbarWidgetScale, 0.75, 1.45, v => $"{v:0.00}x", v => { _cfg.TaskbarWidgetScale = v; Commit(); }));
+
+        var tbFlags = new WrapPanel { Margin = new Thickness(0, 4, 0, 6) };
+        tbFlags.Children.Add(MakeInlineCheck("Sempre no topo (sobre janelas)", _cfg.TaskbarWidgetTopmost, v => { _cfg.TaskbarWidgetTopmost = v; Commit(); }));
+        tbFlags.Children.Add(MakeInlineCheck("Ocultar barra nativa enquanto ativa", _cfg.TaskbarHideNative, v => { _cfg.TaskbarHideNative = v; Commit(); }));
+        tbFlags.Children.Add(MakeInlineCheck("Ícones da Bandeja (Tray)", _cfg.TaskbarWidgetShowTray, v => { _cfg.TaskbarWidgetShowTray = v; Commit(); }));
+        tbFlags.Children.Add(MakeInlineCheck("Mini Spotify/Mídia", _cfg.TaskbarWidgetShowMedia, v => { _cfg.TaskbarWidgetShowMedia = v; Commit(); }));
+        tbFlags.Children.Add(MakeInlineCheck("Mini CPU/RAM", _cfg.TaskbarWidgetShowSystem, v => { _cfg.TaskbarWidgetShowSystem = v; Commit(); }));
+        cBar.Children.Add(tbFlags);
+
+        var restoreBarBtn = MakeActionButton("↺ Restaurar Barra Nativa do Windows", () =>
+        {
+            _cfg.NativeTaskbarStyle = "default";
+            _cfg.TaskbarHideNative = false;
+            TaskbarStylerService.RestoreNativeTaskbar();
+            Commit();
+        }, false);
+        cBar.Children.Add(restoreBarBtn);
+        root.Children.Add(WrapCard(cBar));
 
         var c1 = MakeSectionCard("🖱 Skins de Cursor do Windows", "Renderização procedural vetorial com restauração garantida ao fechar o Velora");
         c1.Children.Add(MakeToggleRow("Ativar Cursor Personalizado", _cfg.CursorEnabled, v => { _cfg.CursorEnabled = v; Commit(); }));

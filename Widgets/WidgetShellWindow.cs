@@ -14,9 +14,12 @@ public abstract class WidgetShellWindow : Window
 {
     protected readonly AppConfig Cfg;
     protected ThemePalette Theme;
+    protected readonly Border OuterBorder;
     protected readonly Border CardBorder;
     protected readonly Border ContentHost;
     protected readonly ScaleTransform ScaleTf = new(1, 1);
+
+    protected virtual bool AllowDragMove => true;
 
     public event Action? OpenHubRequested;
     public event Action? ConfigChanged;
@@ -54,13 +57,13 @@ public abstract class WidgetShellWindow : Window
             LayoutTransform = ScaleTf
         };
 
-        var outer = new Border
+        OuterBorder = new Border
         {
             Padding = new Thickness(14),
             Background = System.Windows.Media.Brushes.Transparent,
             Child = CardBorder
         };
-        Content = outer;
+        Content = OuterBorder;
 
         SourceInitialized += (_, _) =>
         {
@@ -108,7 +111,7 @@ public abstract class WidgetShellWindow : Window
 
     private void OnDragDown(object sender, MouseButtonEventArgs e)
     {
-        if (Cfg.WidgetsLocked) return;
+        if (Cfg.WidgetsLocked || !AllowDragMove) return;
         // Let interactive controls (buttons, textboxes, checkboxes) handle clicks normally
         if (e.OriginalSource is DependencyObject dep && IsInteractiveElement(dep)) return;
 

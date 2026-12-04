@@ -486,3 +486,4 @@ C:\Users\mateu\Projects\Velora\obj\Release\net8.0-windows10.0.19041.0\win-x64\re
 C:\Users\mateu\Projects\Velora\obj\Release\net8.0-windows10.0.19041.0\win-x64\Velora.pdb
 C:\Users\mateu\Projects\Velora\obj\Release\net8.0-windows10.0.19041.0\win-x64\Velora.genruntimeconfig.cache
 C:\Users\mateu\Projects\Velora\obj\Release\net8.0-windows10.0.19041.0\win-x64\ref\Velora.dll
+C:\Users\mateu\Projects\Velora\obj\Release\net8.0-windows10.0.19041.0\win-x64\Velora.sourcelink.json

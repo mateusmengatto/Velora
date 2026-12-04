@@ -4,6 +4,12 @@ using System.Text.Json.Serialization;
 
 namespace Velora.Core;
 
+public sealed class FrameSlotItem
+{
+    public string Id { get; set; } = ""; // clock | weather | system | player | calendar | notes
+    public int Span { get; set; } = 1;   // 1 = normal cell, 2 = wide (2 columns)
+}
+
 public sealed class AppConfig
 {
     public static string AppDir => Path.Combine(
@@ -19,6 +25,35 @@ public sealed class AppConfig
     public bool WidgetShadows { get; set; } = true;
     public bool WidgetsLocked { get; set; } = false;
     public bool AlwaysOnTopWidgets { get; set; } = false;
+
+    // Unified Bento Frame / Edge AppBar Mode
+    public bool FrameModeEnabled { get; set; } = false;
+    public string FrameDockEdge { get; set; } = "top"; // top | bottom | left | right | floating
+    public bool FrameReserveWorkArea { get; set; } = true;
+    public double FrameBarHeight { get; set; } = 60;   // slim horizontal bar thickness (top / bottom)
+    public double FrameSideWidth { get; set; } = 290;  // vertical side bar thickness (left / right)
+    public bool FrameIncludeTaskbar { get; set; } = true;
+    public bool FrameIncludeFiles { get; set; } = true;
+    public string FrameLayout { get; set; } = "bento2"; // sidebar | bento2 | bento3 | strip (when floating)
+    public string FrameDividerStyle { get; set; } = "cards"; // cards | lines | seamless
+    public double FrameWidth { get; set; } = 560;
+    public double FrameGap { get; set; } = 10;
+    public double FrameScale { get; set; } = 1.0;
+    public double FrameX { get; set; } = 0.68;
+    public double FrameY { get; set; } = 0.12;
+    public List<FrameSlotItem> FrameSlots { get; set; } = DefaultFrameSlots();
+
+    public static List<FrameSlotItem> DefaultFrameSlots() => new()
+    {
+        new() { Id = "taskbar",  Span = 2 },
+        new() { Id = "files",    Span = 2 },
+        new() { Id = "clock",    Span = 2 },
+        new() { Id = "weather",  Span = 1 },
+        new() { Id = "system",   Span = 1 },
+        new() { Id = "player",   Span = 2 },
+        new() { Id = "calendar", Span = 1 },
+        new() { Id = "notes",    Span = 1 },
+    };
 
     // Clock Widget
     public bool ClockEnabled { get; set; } = true;
@@ -72,13 +107,18 @@ public sealed class AppConfig
     public double PlayerX { get; set; } = 0.04;
     public double PlayerY { get; set; } = 0.86;
 
-    // Folder Box Widget
-    public bool FolderEnabled { get; set; } = false;
+    // Folder Box / Desktop Dock Widget
+    public bool FolderEnabled { get; set; } = true;
     public string FolderPath { get; set; } = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
-    public int FolderColumns { get; set; } = 3;
+    public string FolderViewMode { get; set; } = "dock"; // dock | grouped | grid
+    public string FolderGroupBy { get; set; } = "category"; // category | extension | none
+    public bool FolderShowLabels { get; set; } = true;
+    public bool FolderIncludePublicDesktop { get; set; } = true;
+    public double FolderDockWidth { get; set; } = 780;
+    public int FolderColumns { get; set; } = 5;
     public double FolderScale { get; set; } = 1.0;
-    public double FolderX { get; set; } = 0.42;
-    public double FolderY { get; set; } = 0.18;
+    public double FolderX { get; set; } = 0.27;
+    public double FolderY { get; set; } = 0.80;
 
     // Live Desktop Effects
     public string FxEffect { get; set; } = "none"; // none | rain | snow | sparks | sakura | starfield
@@ -125,9 +165,22 @@ public sealed class AppConfig
     public double WallGrain { get; set; } = 0.0;
     public bool WallMirror { get; set; } = false;
 
-    // System & Cursor
+    // System, Taskbar Widget & Cursor
     public bool HideDesktopIcons { get; set; } = false;
     public bool TaskbarAutoHide { get; set; } = false;
+    public string NativeTaskbarStyle { get; set; } = "default"; // default | transparent | acrylic | pill
+    public double NativeTaskbarPillPercent { get; set; } = 0.72;
+    public bool TaskbarWidgetEnabled { get; set; } = false;
+    public string TaskbarWidgetDock { get; set; } = "bottom"; // bottom | top | free
+    public bool TaskbarWidgetTopmost { get; set; } = true;
+    public bool TaskbarHideNative { get; set; } = false;
+    public bool TaskbarWidgetShowMedia { get; set; } = true;
+    public bool TaskbarWidgetShowSystem { get; set; } = true;
+    public bool TaskbarWidgetShowTray { get; set; } = true;
+    public double TaskbarWidgetScale { get; set; } = 1.0;
+    public double TaskbarWidgetX { get; set; } = 0.28;
+    public double TaskbarWidgetY { get; set; } = 0.92;
+    public List<string> TaskbarPinnedPaths { get; set; } = new();
     public bool CursorEnabled { get; set; } = false;
     public string CursorShape { get; set; } = "comet"; // arrow | comet | shard | halo | pixel3d | neon
     public string CursorFillHex { get; set; } = ""; // empty = theme accent
@@ -168,6 +221,15 @@ public sealed class AppConfig
     public void EnsureDefaults()
     {
         AmbientVolumes ??= new();
+        TaskbarPinnedPaths ??= new();
+        if (FrameSlots == null || FrameSlots.Count == 0)
+            FrameSlots = DefaultFrameSlots();
+        else
+        {
+            foreach (var def in DefaultFrameSlots())
+                if (!FrameSlots.Any(s => s.Id == def.Id))
+                    FrameSlots.Add(def);
+        }
         foreach (var k in new[] { "rain", "ocean", "wind", "fire", "forest", "brown", "focus", "night" })
             AmbientVolumes.TryAdd(k, 0.0);
     }

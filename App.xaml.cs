@@ -29,6 +29,9 @@ public partial class App : System.Windows.Application
     private NotesWidget _notesWidget = null!;
     private PlayerWidget _playerWidget = null!;
     private FolderWidget _folderWidget = null!;
+    private TaskbarWidget _taskbarWidget = null!;
+    private BentoFrameWidget _bentoFrame = null!;
+    private List<WidgetShellWindow> _coreWidgets = null!;
     private List<WidgetShellWindow> _allWidgets = null!;
 
     private EffectsOverlayWindow _fxOverlay = null!;
@@ -82,10 +85,16 @@ public partial class App : System.Windows.Application
         _notesWidget = new NotesWidget(_cfg, _theme);
         _playerWidget = new PlayerWidget(_cfg, _theme, _media, _sysMedia);
         _folderWidget = new FolderWidget(_cfg, _theme);
+        _taskbarWidget = new TaskbarWidget(_cfg, _theme, _sysMon, _sysMedia) { OpenHubAction = ShowHub };
+        _bentoFrame = new BentoFrameWidget(_cfg, _theme, _sysMon, _weather, _media, _sysMedia) { OpenHubAction = ShowHub };
 
+        _coreWidgets = new List<WidgetShellWindow>
+        {
+            _clockWidget, _sysWidget, _weatherWidget, _calWidget, _notesWidget, _playerWidget
+        };
         _allWidgets = new List<WidgetShellWindow>
         {
-            _clockWidget, _sysWidget, _weatherWidget, _calWidget, _notesWidget, _playerWidget, _folderWidget
+            _clockWidget, _sysWidget, _weatherWidget, _calWidget, _notesWidget, _playerWidget, _folderWidget, _taskbarWidget, _bentoFrame
         };
 
         foreach (var w in _allWidgets)
@@ -119,6 +128,7 @@ public partial class App : System.Windows.Application
             _fxOverlay.StepFrame(dt);
             _visOverlay.StepFrame(dt);
             _playerWidget.StepSpin();
+            _bentoFrame.StepSpin();
         };
         _animTimer.Start();
 
@@ -129,6 +139,10 @@ public partial class App : System.Windows.Application
             _sysMon.Sample();
             _clockWidget.Tick();
             _sysWidget.Tick();
+            _bentoFrame.Tick();
+            _taskbarWidget.Tick();
+            if (_cfg.NativeTaskbarStyle != "default" || (_cfg.TaskbarHideNative && (_cfg.TaskbarWidgetEnabled || (_cfg.FrameModeEnabled && _cfg.FrameIncludeTaskbar))))
+                TaskbarStylerService.ApplyNativeTaskbar(_cfg, _theme, force: false);
             if (++secTick % 2 == 0) _ = _sysMedia.PollAsync();
         };
         _secTimer.Start();
@@ -167,10 +181,28 @@ public partial class App : System.Windows.Application
         _theme = Themes.Resolve(_cfg);
         _fxOverlay.ApplyConfig(_theme);
         _visOverlay.ApplyConfig(_theme);
-        foreach (var w in _allWidgets) w.ApplyConfig(_theme);
+        if (_cfg.FrameModeEnabled)
+        {
+            foreach (var w in _coreWidgets)
+                if (w.IsVisible) w.Hide();
+            if (_cfg.FrameIncludeFiles) { if (_folderWidget.IsVisible) _folderWidget.Hide(); }
+            else _folderWidget.ApplyConfig(_theme);
+            if (_cfg.FrameIncludeTaskbar) { if (_taskbarWidget.IsVisible) _taskbarWidget.Hide(); }
+            else _taskbarWidget.ApplyConfig(_theme);
+            _bentoFrame.ApplyConfig(_theme);
+        }
+        else
+        {
+            AppBarService.Unregister(_bentoFrame);
+            if (_bentoFrame.IsVisible) _bentoFrame.Hide();
+            foreach (var w in _coreWidgets) w.ApplyConfig(_theme);
+            _folderWidget.ApplyConfig(_theme);
+            _taskbarWidget.ApplyConfig(_theme);
+        }
         _ambient.ApplyVolumes(_cfg.AmbientVolumes, _cfg.MasterSoundVolume, _cfg.AudioMuted);
         _media.SetVolume(_cfg.RadioVolume, _cfg.AudioMuted);
         CursorSkinService.Apply(_cfg, _theme);
+        TaskbarStylerService.ApplyNativeTaskbar(_cfg, _theme, force: true);
         _hub.ApplyThemeToHub(_theme);
     }
 
@@ -179,8 +211,12 @@ public partial class App : System.Windows.Application
         _cfg.CursorEnabled = false;
         _cfg.HideDesktopIcons = false;
         _cfg.TaskbarAutoHide = false;
+        _cfg.NativeTaskbarStyle = "default";
+        _cfg.TaskbarHideNative = false;
         _cfg.Save();
+        AppBarService.UnregisterAll();
         CursorSkinService.RestoreSystemCursors();
+        TaskbarStylerService.RestoreNativeTaskbar();
         SystemControls.SetDesktopIconsHidden(false);
         SystemControls.SetTaskbarAutoHide(false);
         _tray.ShowToast("Velora", "Cursor, ícones e barra de tarefas restaurados.");
@@ -197,7 +233,9 @@ public partial class App : System.Windows.Application
         try { _animTimer?.Stop(); } catch { }
         try { _secTimer?.Stop(); } catch { }
         try { _weatherTimer?.Stop(); } catch { }
+        try { AppBarService.UnregisterAll(); } catch { }
         try { CursorSkinService.RestoreSystemCursors(); } catch { }
+        try { TaskbarStylerService.RestoreNativeTaskbar(); } catch { }
         try { if (_cfg?.HideDesktopIcons == true) SystemControls.SetDesktopIconsHidden(false); } catch { }
         try { _media?.Dispose(); } catch { }
         try { _sysMedia?.Dispose(); } catch { }
