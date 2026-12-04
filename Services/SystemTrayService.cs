@@ -3,7 +3,11 @@ using System.IO;
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 using NAudio.CoreAudioApi;
 
@@ -76,11 +80,57 @@ public static class SystemTrayService
     [DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr hWnd, int cmd);
 
+    private const uint MOUSEEVENTF_RIGHTDOWN = 0x0008;
+    private const uint MOUSEEVENTF_RIGHTUP = 0x0010;
+    private const int SW_HIDE = 0;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT { public int X, Y; }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindow(string? cls, string? title);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out POINT pt);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetCursorPos(int X, int Y);
+
+    [DllImport("user32.dll")]
+    private static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, UIntPtr dwExtraInfo);
+
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr hWnd);
 
     private static readonly Dictionary<Guid, string> KnownFolderCache = new();
+    private static readonly Dictionary<string, ImageSource?> SnapshotIconCache = new(StringComparer.OrdinalIgnoreCase);
     private static MMDeviceEnumerator? _audioEnum;
+
+    private static ImageSource? DecodeIconSnapshot(string cacheKey, byte[]? bytes)
+    {
+        if (bytes == null || bytes.Length < 16) return null;
+        string key = $"{cacheKey}:{bytes.Length}";
+        if (SnapshotIconCache.TryGetValue(key, out var cached)) return cached;
+
+        try
+        {
+            var bi = new BitmapImage();
+            bi.BeginInit();
+            bi.CacheOption = BitmapCacheOption.OnLoad;
+            bi.StreamSource = new MemoryStream(bytes);
+            bi.EndInit();
+            bi.Freeze();
+            SnapshotIconCache[key] = bi;
+            return bi;
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
     private static string ResolveKnownFolderPath(string rawPath)
     {
@@ -143,8 +193,7 @@ public static class SystemTrayService
 
     public static List<TrayAppItem> GetRunningTrayApps()
     {
-        var results = new List<TrayAppItem>();
-        var seenExes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var byExe = new Dictionary<string, (TrayAppItem Item, bool HasSnap)>(StringComparer.OrdinalIgnoreCase);
 
         try
         {
@@ -168,19 +217,39 @@ public static class SystemTrayService
 
                         string procStem = Path.GetFileNameWithoutExtension(exePath);
                         if (IgnoredProcs.Contains(procStem)) continue;
-                        if (!seenExes.Add(exePath)) continue;
 
                         string tip = (sub.GetValue("InitialTooltip") as string ?? "").Trim();
                         if (string.IsNullOrWhiteSpace(tip)) tip = procStem;
-                        // Keep first clean line of multi-line tooltips
                         int nl = tip.IndexOfAny(new[] { '\r', '\n' });
                         if (nl > 0) tip = tip[..nl].Trim();
 
                         object? promObj = sub.GetValue("IsPromoted");
                         bool isPromoted = promObj != null && Convert.ToInt32(promObj) == 1;
-                        var icon = File.Exists(exePath) ? ShellIconService.GetIcon(exePath) : null;
 
-                        results.Add(new TrayAppItem(tip, exePath, pid, isPromoted, icon));
+                        // Priority 1: Exact Windows 11 tray PNG stored in IconSnapshot (works for Spotify/UWP, NVIDIA, PowerToys Awake, etc.!)
+                        byte[]? snapBytes = sub.GetValue("IconSnapshot") as byte[];
+                        ImageSource? icon = DecodeIconSnapshot(subName, snapBytes);
+                        bool hasSnap = icon != null;
+
+                        // Priority 2: Extract icon from executable file
+                        if (icon == null && File.Exists(exePath))
+                            icon = ShellIconService.GetIcon(exePath);
+
+                        var candidate = new TrayAppItem(tip, exePath, pid, isPromoted, icon);
+
+                        if (!byExe.TryGetValue(exePath, out var existing))
+                        {
+                            byExe[exePath] = (candidate, hasSnap);
+                        }
+                        else
+                        {
+                            // Prefer entry with real IconSnapshot, or promoted, or non-generic tooltip
+                            bool better = (!existing.HasSnap && hasSnap)
+                                || (existing.HasSnap == hasSnap && !existing.Item.IsPromoted && isPromoted)
+                                || (existing.HasSnap == hasSnap && existing.Item.Icon == null && icon != null);
+                            if (better)
+                                byExe[exePath] = (candidate, hasSnap);
+                        }
                     }
                     catch { }
                 }
@@ -188,7 +257,8 @@ public static class SystemTrayService
         }
         catch { }
 
-        return results
+        return byExe.Values
+            .Select(v => v.Item)
             .OrderByDescending(x => x.IsPromoted)
             .ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -323,6 +393,228 @@ public static class SystemTrayService
     public static void OpenQuickSettings() => SendWinChord(VK_A);
     public static void OpenNotificationCenter() => SendWinChord(VK_N);
     public static void FocusNativeTray() => SendWinChord(VK_B);
+
+    /// <summary>
+    /// Attempts to trigger the authentic Windows native tray icon right-click menu via UI Automation.
+    /// Returns true if the native tray icon button was found and right-clicked.
+    /// </summary>
+    public static bool TryInvokeNativeTrayRightClick(TrayAppItem item)
+    {
+        IntPtr trayHwnd = FindWindow("Shell_TrayWnd", null);
+        if (trayHwnd == IntPtr.Zero) return false;
+
+        bool wasHidden = !IsWindowVisible(trayHwnd);
+        try
+        {
+            if (wasHidden)
+            {
+                ShowWindow(trayHwnd, SW_SHOW);
+                Thread.Sleep(90);
+            }
+
+            string stem = Path.GetFileNameWithoutExtension(item.ExePath);
+            var btn = FindTrayButtonInWindow(trayHwnd, item.Name, stem);
+
+            // If not directly visible on the tray bar, try opening the Windows Overflow ("^") chevron
+            if (btn == null)
+            {
+                var overflowChevron = FindOverflowChevron(trayHwnd);
+                if (overflowChevron != null && overflowChevron.TryGetCurrentPattern(InvokePattern.Pattern, out object? invObj) && invObj is InvokePattern inv)
+                {
+                    inv.Invoke();
+                    Thread.Sleep(140);
+                    IntPtr ovHwnd = FindWindow("TopLevelWindowForOverflowXamlIsland", null);
+                    if (ovHwnd == IntPtr.Zero) ovHwnd = FindWindow("NotifyIconOverflowWindow", null);
+                    if (ovHwnd != IntPtr.Zero)
+                        btn = FindTrayButtonInWindow(ovHwnd, item.Name, stem);
+                }
+            }
+
+            if (btn != null)
+            {
+                var rect = btn.Current.BoundingRectangle;
+                if (!rect.IsEmpty && rect.Width > 2 && rect.Height > 2)
+                {
+                    GetCursorPos(out var orig);
+                    int cx = (int)(rect.Left + rect.Width / 2);
+                    int cy = (int)(rect.Top + rect.Height / 2);
+                    SetCursorPos(cx, cy);
+                    Thread.Sleep(25);
+                    mouse_event(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0, UIntPtr.Zero);
+                    Thread.Sleep(25);
+                    mouse_event(MOUSEEVENTF_RIGHTUP, 0, 0, 0, UIntPtr.Zero);
+                    Thread.Sleep(45);
+                    SetCursorPos(orig.X, orig.Y);
+                    return true;
+                }
+            }
+        }
+        catch { }
+
+        if (wasHidden)
+        {
+            try { ShowWindow(trayHwnd, SW_HIDE); } catch { }
+        }
+        return false;
+    }
+
+    private static AutomationElement? FindTrayButtonInWindow(IntPtr hwnd, string appName, string procStem)
+    {
+        try
+        {
+            var root = AutomationElement.FromHandle(hwnd);
+            if (root == null) return null;
+            var buttons = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
+            foreach (AutomationElement el in buttons)
+            {
+                string name = el.Current.Name ?? "";
+                if (string.IsNullOrWhiteSpace(name)) continue;
+                if (name.Contains(appName, StringComparison.OrdinalIgnoreCase) ||
+                    (!string.IsNullOrWhiteSpace(procStem) && procStem.Length >= 3 && name.Contains(procStem, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return el;
+                }
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    private static AutomationElement? FindOverflowChevron(IntPtr trayHwnd)
+    {
+        try
+        {
+            var root = AutomationElement.FromHandle(trayHwnd);
+            if (root == null) return null;
+            var buttons = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
+            foreach (AutomationElement el in buttons)
+            {
+                string aid = el.Current.AutomationId ?? "";
+                string name = el.Current.Name ?? "";
+                if (aid.Contains("SystemTrayIcon", StringComparison.OrdinalIgnoreCase) &&
+                    (name.Contains("ocult", StringComparison.OrdinalIgnoreCase) || name.Contains("hidden", StringComparison.OrdinalIgnoreCase) || name.Contains("overflow", StringComparison.OrdinalIgnoreCase)))
+                    return el;
+                if (aid.Contains("Overflow", StringComparison.OrdinalIgnoreCase) || name.Contains("Mostrar ícones ocultos", StringComparison.OrdinalIgnoreCase) || name.Contains("Show Hidden Icons", StringComparison.OrdinalIgnoreCase))
+                    return el;
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>
+    /// Builds a rich, app-aware right-click ContextMenu for any tray icon, including an option to
+    /// invoke the native Windows tray menu, app-specific quick actions, open/restart/exit controls.
+    /// </summary>
+    public static ContextMenu BuildTrayContextMenu(
+        TrayAppItem app,
+        Action? openVeloraHub = null,
+        SystemMediaSessionService? sysMedia = null)
+    {
+        var cm = new ContextMenu();
+        string stem = Path.GetFileNameWithoutExtension(app.ExePath).ToLowerInvariant();
+        string lowName = app.Name.ToLowerInvariant();
+
+        // Special full menu for Velora itself
+        if (app.ProcessId == Environment.ProcessId)
+        {
+            AddItem(cm, "✦ Abrir Velora Hub", () => openVeloraHub?.Invoke());
+            AddItem(cm, "↺ Restaurar Barra Nativa do Windows", TaskbarStylerService.RestoreNativeTaskbar);
+            cm.Items.Add(new Separator());
+            AddItem(cm, "✕ Sair do Velora", () => System.Windows.Application.Current?.Shutdown());
+            return cm;
+        }
+
+        // Primary open action
+        AddItem(cm, $"↗ Abrir {app.Name}", () => ActivateTrayApp(app, openVeloraHub));
+        AddItem(cm, "📋 Menu Nativo da Bandeja", () => _ = Task.Run(() => TryInvokeNativeTrayRightClick(app)));
+
+        // App-specific quick actions!
+        if (stem == "steam" || lowName.Contains("steam"))
+        {
+            cm.Items.Add(new Separator());
+            AddItem(cm, "🎮 Biblioteca Steam", () => LaunchUri("steam://open/games"));
+            AddItem(cm, "👥 Amigos", () => LaunchUri("steam://open/friends"));
+            AddItem(cm, "🛒 Loja Steam", () => LaunchUri("steam://store"));
+            AddItem(cm, "⬇ Downloads", () => LaunchUri("steam://open/downloads"));
+            AddItem(cm, "⚙ Configurações Steam", () => LaunchUri("steam://open/settings"));
+        }
+        else if (stem == "spotify" || lowName.Contains("spotify"))
+        {
+            cm.Items.Add(new Separator());
+            if (sysMedia != null)
+            {
+                AddItem(cm, "⏯ Play / Pausar", () => _ = sysMedia.TogglePlayPauseAsync());
+                AddItem(cm, "⏭ Próxima faixa", () => _ = sysMedia.NextAsync());
+                AddItem(cm, "⏮ Faixa anterior", () => _ = sysMedia.PreviousAsync());
+            }
+            AddItem(cm, "🎵 Abrir Spotify", () => LaunchUri("spotify:"));
+        }
+        else if (stem.Contains("onedrive") || lowName.Contains("onedrive"))
+        {
+            cm.Items.Add(new Separator());
+            string od = Environment.GetEnvironmentVariable("OneDrive") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "OneDrive");
+            if (Directory.Exists(od))
+                AddItem(cm, "☁ Abrir pasta OneDrive", () => LaunchUri(od));
+        }
+        else if (stem.Contains("powertoys") || lowName.Contains("powertoys"))
+        {
+            cm.Items.Add(new Separator());
+            AddItem(cm, "⚙ Abrir Configurações PowerToys", () => ActivateTrayApp(app, openVeloraHub));
+        }
+        else if (stem.Contains("nvcontainer") || lowName.Contains("nvidia"))
+        {
+            cm.Items.Add(new Separator());
+            AddItem(cm, "🖥 Abrir Painel NVIDIA", () => LaunchUri("shell:AppsFolder\\NVIDIACorp.NVIDIAControlPanel_56jybvy8sckqj!NVIDIACorp.NVIDIAControlPanel"));
+        }
+        else if (stem.Contains("discord") || lowName.Contains("discord"))
+        {
+            cm.Items.Add(new Separator());
+            AddItem(cm, "💬 Abrir Discord", () => ActivateTrayApp(app, openVeloraHub));
+        }
+
+        cm.Items.Add(new Separator());
+        if (File.Exists(app.ExePath))
+        {
+            AddItem(cm, "📂 Abrir local do arquivo", () =>
+            {
+                try { Process.Start("explorer.exe", $"/select,\"{app.ExePath}\""); } catch { }
+            });
+            AddItem(cm, "↻ Reiniciar aplicativo", () =>
+            {
+                try
+                {
+                    using var p = Process.GetProcessById(app.ProcessId);
+                    p.Kill();
+                }
+                catch { }
+                try { Process.Start(new ProcessStartInfo(app.ExePath) { UseShellExecute = true }); } catch { }
+            });
+        }
+        AddItem(cm, "✕ Encerrar aplicativo", () =>
+        {
+            try
+            {
+                using var p = Process.GetProcessById(app.ProcessId);
+                if (!p.CloseMainWindow()) p.Kill();
+            }
+            catch { }
+        });
+
+        return cm;
+    }
+
+    private static void AddItem(ContextMenu cm, string header, Action onClick)
+    {
+        var mi = new MenuItem { Header = header };
+        mi.Click += (_, _) => onClick();
+        cm.Items.Add(mi);
+    }
+
+    private static void LaunchUri(string uri)
+    {
+        try { Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true }); } catch { }
+    }
 
     private static void SendWinChord(byte vk)
     {

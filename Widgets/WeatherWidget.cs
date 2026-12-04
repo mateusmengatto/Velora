@@ -62,15 +62,15 @@ public sealed class WeatherWidget : WidgetShellWindow
 
         if (Cfg.WeatherStyle == "line")
         {
-            var row = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
+            var row = new StackPanel { Width = 248, Height = 28, Orientation = System.Windows.Controls.Orientation.Horizontal };
             row.Children.Add(new TextBlock { Text = icon, FontSize = 18, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
-            row.Children.Add(new TextBlock { Text = w != null ? $"{temp:0}{unit}" : "--", FontSize = 17, FontWeight = FontWeights.Bold, Foreground = fgMain, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
-            row.Children.Add(new TextBlock { Text = $"{city} · {cond}", FontSize = 12, Foreground = fgSub, VerticalAlignment = VerticalAlignment.Center });
+            row.Children.Add(new TextBlock { Text = w != null ? $"{temp:0}{unit}" : "--", FontSize = 16, FontWeight = FontWeights.Bold, Foreground = fgMain, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
+            row.Children.Add(new TextBlock { Text = $"{city} · {cond}", FontSize = 12, Foreground = fgSub, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 152, TextTrimming = TextTrimming.CharacterEllipsis });
             ContentHost.Child = row;
             return;
         }
 
-        var root = new StackPanel { MinWidth = 205 };
+        var root = new StackPanel { Width = 232, Height = 114 };
         var top = new DockPanel();
         var left = new StackPanel();
         left.Children.Add(new TextBlock { Text = city.ToUpperInvariant(), FontSize = 10.5, FontWeight = FontWeights.Bold, Foreground = fgSub });

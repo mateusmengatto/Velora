@@ -45,14 +45,14 @@ public sealed class AppConfig
 
     public static List<FrameSlotItem> DefaultFrameSlots() => new()
     {
-        new() { Id = "taskbar",  Span = 2 },
         new() { Id = "files",    Span = 2 },
-        new() { Id = "clock",    Span = 2 },
+        new() { Id = "player",   Span = 2 },
+        new() { Id = "taskbar",  Span = 2 },
         new() { Id = "weather",  Span = 1 },
         new() { Id = "system",   Span = 1 },
-        new() { Id = "player",   Span = 2 },
         new() { Id = "calendar", Span = 1 },
         new() { Id = "notes",    Span = 1 },
+        new() { Id = "clock",    Span = 2 },
     };
 
     // Clock Widget

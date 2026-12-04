@@ -29,7 +29,7 @@ public sealed class CalendarWidget : WidgetShellWindow
 
         if (Cfg.CalendarStyle == "day")
         {
-            var sp = new StackPanel { Width = 128, HorizontalAlignment = System.Windows.HorizontalAlignment.Center };
+            var sp = new StackPanel { Width = 132, Height = 108, HorizontalAlignment = System.Windows.HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             sp.Children.Add(new TextBlock
             {
                 Text = today.ToString("MMMM", PtBr).ToUpperInvariant(),
@@ -55,7 +55,7 @@ public sealed class CalendarWidget : WidgetShellWindow
 
         if (Cfg.CalendarStyle == "line")
         {
-            var row = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
+            var row = new StackPanel { Width = 252, Height = 52, Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Center };
             var start = today.AddDays(-(int)today.DayOfWeek);
             string[] names = { "D", "S", "T", "Q", "Q", "S", "S" };
             for (int i = 0; i < 7; i++)
@@ -78,8 +78,8 @@ public sealed class CalendarWidget : WidgetShellWindow
             return;
         }
 
-        // Default: full month grid
-        var root = new StackPanel { Width = 224 };
+        // Default: full month grid (fixed height for 6 rows so switching months never resizes widget)
+        var root = new StackPanel { Width = 224, Height = 204 };
         var hdr = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
         string monthTitle = _shownMonth.ToString("MMMM yyyy", PtBr);
         monthTitle = char.ToUpper(monthTitle[0]) + monthTitle[1..];

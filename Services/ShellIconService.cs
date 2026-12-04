@@ -98,6 +98,18 @@ public static class ShellIconService
                 hIcon = shfi.hIcon;
             }
 
+            // Fallback to System.Drawing.Icon.ExtractAssociatedIcon (thread-safe on MTA threads)
+            if (hIcon == IntPtr.Zero && File.Exists(path))
+            {
+                using var assoc = System.Drawing.Icon.ExtractAssociatedIcon(path);
+                if (assoc != null)
+                {
+                    var srcAssoc = Imaging.CreateBitmapSourceFromHIcon(assoc.Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+                    srcAssoc.Freeze();
+                    return srcAssoc;
+                }
+            }
+
             if (hIcon == IntPtr.Zero) return null;
 
             var src = Imaging.CreateBitmapSourceFromHIcon(hIcon, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());

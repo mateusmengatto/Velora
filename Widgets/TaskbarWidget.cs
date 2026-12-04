@@ -9,6 +9,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using Velora.Core;
 using Velora.Services;
+using Velora.UI;
 using WpfBrushes = System.Windows.Media.Brushes;
 using WpfButton = System.Windows.Controls.Button;
 using WpfColor = System.Windows.Media.Color;
@@ -105,27 +106,45 @@ public sealed class TaskbarWidget : WidgetShellWindow
         row.Children.Add(MakeIslandBtn("V", "Abrir Velora Hub", () => OpenHubAction?.Invoke(), accent: false));
         row.Children.Add(MakeSeparator());
 
-        // 2. Live Running Windows + Pinned Apps
+        // 2. Live Running Windows + Pinned Apps (fixed-width scrollable strip with authentic Apple macOS Dock wave!)
+        bool isTopDock = string.Equals(Cfg.TaskbarWidgetDock, "top", StringComparison.OrdinalIgnoreCase);
+        var appsScroll = new ScrollViewer
+        {
+            Width = 340,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        appsScroll.PreviewMouseWheel += (s, e) =>
+        {
+            if (s is ScrollViewer sv) { sv.ScrollToHorizontalOffset(sv.HorizontalOffset - e.Delta * 0.85); e.Handled = true; }
+        };
         _appsPanel = new StackPanel
         {
             Orientation = WpfOrientation.Horizontal,
-            VerticalAlignment = VerticalAlignment.Center
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(2, 4, 2, 2)
         };
-        row.Children.Add(_appsPanel);
+        _ = new AppleDockAnimator(_appsPanel, maxScale: 1.40, liftPx: 8.0, sigmaPx: 58.0, liftDownward: isTopDock);
+        appsScroll.Content = _appsPanel;
+        row.Children.Add(appsScroll);
         row.Children.Add(MakeSeparator());
 
-        // 3. Optional Mini Spotify/Media Pill
+        // 3. Optional Mini Spotify/Media Pill (fixed width so song title changes never resize bar)
         if (Cfg.TaskbarWidgetShowMedia)
         {
             _mediaPill = new WpfButton
             {
-                Padding = new Thickness(10, 5, 10, 5),
+                Width = 148,
+                Height = 30,
+                Padding = new Thickness(10, 4, 10, 4),
                 Margin = new Thickness(2, 0, 4, 0),
                 Background = new SolidColorBrush(ThemePalette.WithAlpha(Theme.Bg, 130)),
                 Foreground = Theme.TextPrimaryBrush,
                 FontSize = 11,
                 Cursor = System.Windows.Input.Cursors.Hand,
-                Visibility = Visibility.Collapsed
+                Opacity = 0.55,
+                Content = "♫ Mídia"
             };
             ApplyRounded(_mediaPill, 99, Theme.AccentA, 1);
             _mediaPill.Click += (_, _) => _ = _sysMedia.TogglePlayPauseAsync();
@@ -133,17 +152,19 @@ public sealed class TaskbarWidget : WidgetShellWindow
         }
         else _mediaPill = null;
 
-        // 4. Optional Mini CPU/RAM telemetry
+        // 4. Optional Mini CPU/RAM telemetry (fixed width)
         if (Cfg.TaskbarWidgetShowSystem)
         {
             _sysTxt = new TextBlock
             {
+                Width = 146,
+                TextAlignment = TextAlignment.Center,
                 FontFamily = new System.Windows.Media.FontFamily("Cascadia Mono, Consolas, Segoe UI"),
                 FontSize = 11,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = Theme.TextMutedBrush,
                 VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(4, 0, 8, 0)
+                Margin = new Thickness(4, 0, 6, 0)
             };
             row.Children.Add(_sysTxt);
         }
@@ -157,10 +178,12 @@ public sealed class TaskbarWidget : WidgetShellWindow
 
             _trayInlinePanel = new StackPanel
             {
+                Width = 155,
                 Orientation = WpfOrientation.Horizontal,
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(2, 0, 2, 0)
             };
+            _ = new AppleDockAnimator(_trayInlinePanel, maxScale: 1.25, liftPx: 4.5, sigmaPx: 40.0, liftDownward: isTopDock);
             row.Children.Add(_trayInlinePanel);
 
             _netBtn = MakeTrayGlyphBtn("🌐", "Rede — clique para Configurações Rápidas (Win+A)", SystemTrayService.OpenQuickSettings);
@@ -204,8 +227,8 @@ public sealed class TaskbarWidget : WidgetShellWindow
             _trayPopup = null;
         }
 
-        // 6. Clock + Date + Show Desktop
-        var clockBox = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 6, 0), Cursor = System.Windows.Input.Cursors.Hand };
+        // 6. Clock + Date + Show Desktop (fixed clock width)
+        var clockBox = new StackPanel { Width = 50, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 6, 0), Cursor = System.Windows.Input.Cursors.Hand };
         clockBox.MouseLeftButtonUp += (_, _) => SystemTrayService.OpenNotificationCenter();
         _clockTxt = new TextBlock { FontSize = 13.5, FontWeight = FontWeights.Bold, Foreground = Theme.TextPrimaryBrush, HorizontalAlignment = System.Windows.HorizontalAlignment.Right };
         _dateTxt = new TextBlock { FontSize = 9.5, Foreground = Theme.TextMutedBrush, HorizontalAlignment = System.Windows.HorizontalAlignment.Right, Margin = new Thickness(0, -1, 0, 0) };
@@ -370,7 +393,8 @@ public sealed class TaskbarWidget : WidgetShellWindow
         }
         else
         {
-            wrap.Child = new TextBlock { Text = "•", FontSize = 14, Foreground = Theme.AccentABrush, HorizontalAlignment = System.Windows.HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            string initial = string.IsNullOrWhiteSpace(app.Name) ? "•" : app.Name.Trim()[0].ToString().ToUpperInvariant();
+            wrap.Child = new TextBlock { Text = initial, FontSize = compact ? 11 : 14, FontWeight = FontWeights.Bold, Foreground = Theme.AccentABrush, HorizontalAlignment = System.Windows.HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         }
 
         UIElement content = wrap;
@@ -394,11 +418,12 @@ public sealed class TaskbarWidget : WidgetShellWindow
             Background = WpfBrushes.Transparent,
             BorderThickness = new Thickness(0),
             Cursor = System.Windows.Input.Cursors.Hand,
-            ToolTip = $"{app.Name}\nClique para abrir"
+            ToolTip = $"{app.Name}\nClique: Abrir · Direito: Menu de funções"
         };
         var tpl = new ControlTemplate(typeof(WpfButton));
         tpl.VisualTree = new FrameworkElementFactory(typeof(ContentPresenter));
         btn.Template = tpl;
+        btn.ContextMenu = SystemTrayService.BuildTrayContextMenu(app, OpenHubAction, _sysMedia);
 
         btn.MouseEnter += (_, _) =>
         {
@@ -412,6 +437,8 @@ public sealed class TaskbarWidget : WidgetShellWindow
         };
         btn.Click += (_, _) =>
         {
+            bool down = string.Equals(Cfg.TaskbarWidgetDock, "top", StringComparison.OrdinalIgnoreCase);
+            AppleDockAnimator.TriggerClickBounce(btn, downward: down);
             if (_trayPopup != null) _trayPopup.IsOpen = false;
             SystemTrayService.ActivateTrayApp(app, OpenHubAction);
         };
@@ -472,14 +499,16 @@ public sealed class TaskbarWidget : WidgetShellWindow
             var m = _sysMedia.Current;
             if (m.HasSession && !string.IsNullOrWhiteSpace(m.Title))
             {
-                string t = m.Title.Length > 18 ? m.Title[..17] + "…" : m.Title;
+                string t = m.Title.Length > 15 ? m.Title[..14] + "…" : m.Title;
                 _mediaPill.Content = $"{(m.IsPlaying ? "♫" : "⏸")} {t}";
                 _mediaPill.ToolTip = $"{m.Title} — {m.Artist} ({m.SourceApp})\nClique para Play/Pause";
-                _mediaPill.Visibility = Visibility.Visible;
+                _mediaPill.Opacity = 1.0;
             }
             else
             {
-                _mediaPill.Visibility = Visibility.Collapsed;
+                _mediaPill.Content = "♫ Mídia";
+                _mediaPill.ToolTip = "Nenhuma mídia ativa";
+                _mediaPill.Opacity = 0.55;
             }
         }
     }
@@ -526,6 +555,7 @@ public sealed class TaskbarWidget : WidgetShellWindow
         var btn = BuildAppChip(icon, name, isRunning: false, isActive: false, isPinned: true);
         btn.Click += (_, _) =>
         {
+            AppleDockAnimator.TriggerClickBounce(btn, downward: string.Equals(Cfg.TaskbarWidgetDock, "top", StringComparison.OrdinalIgnoreCase));
             try { Process.Start(new ProcessStartInfo(exePath) { UseShellExecute = true }); } catch { }
         };
         var cm = new ContextMenu();
@@ -549,6 +579,7 @@ public sealed class TaskbarWidget : WidgetShellWindow
         var btn = BuildAppChip(w.Icon, w.Title, isRunning: true, isActive: w.IsForeground, isPinned: isPinned);
         btn.Click += (_, _) =>
         {
+            AppleDockAnimator.TriggerClickBounce(btn, downward: string.Equals(Cfg.TaskbarWidgetDock, "top", StringComparison.OrdinalIgnoreCase));
             TaskbarStylerService.FocusOrMinimize(w.Hwnd, w.IsForeground, w.IsMinimized);
             _lastWindowSig = "";
         };
@@ -585,7 +616,6 @@ public sealed class TaskbarWidget : WidgetShellWindow
 
     private WpfButton BuildAppChip(ImageSource? icon, string tooltip, bool isRunning, bool isActive, bool isPinned)
     {
-        var scaleTf = new ScaleTransform(1, 1);
         var wrap = new Border
         {
             Width = 38, Height = 38, CornerRadius = new CornerRadius(11),
@@ -595,9 +625,7 @@ public sealed class TaskbarWidget : WidgetShellWindow
             BorderBrush = isActive
                 ? Theme.AccentABrush
                 : new SolidColorBrush(ThemePalette.WithAlpha(Colors.White, isRunning ? (byte)36 : (byte)18)),
-            BorderThickness = new Thickness(isActive ? 1.3 : 1),
-            RenderTransformOrigin = new System.Windows.Point(0.5, 0.8),
-            RenderTransform = scaleTf
+            BorderThickness = new Thickness(isActive ? 1.3 : 1)
         };
 
         if (icon != null)
@@ -628,7 +656,7 @@ public sealed class TaskbarWidget : WidgetShellWindow
         var btn = new WpfButton
         {
             Content = col,
-            Margin = new Thickness(2.5, 0, 2.5, 0),
+            Margin = new Thickness(3, 0, 3, 0),
             Background = WpfBrushes.Transparent,
             BorderThickness = new Thickness(0),
             Cursor = System.Windows.Input.Cursors.Hand,
@@ -638,18 +666,12 @@ public sealed class TaskbarWidget : WidgetShellWindow
         tpl.VisualTree = new FrameworkElementFactory(typeof(ContentPresenter));
         btn.Template = tpl;
 
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        var dur = TimeSpan.FromMilliseconds(110);
         btn.MouseEnter += (_, _) =>
         {
-            scaleTf.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.18, dur) { EasingFunction = ease });
-            scaleTf.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.18, dur) { EasingFunction = ease });
-            wrap.Effect = new DropShadowEffect { Color = Theme.AccentA, BlurRadius = 10, ShadowDepth = 0, Opacity = 0.45 };
+            wrap.Effect = new DropShadowEffect { Color = Theme.AccentA, BlurRadius = 12, ShadowDepth = 0, Opacity = 0.50 };
         };
         btn.MouseLeave += (_, _) =>
         {
-            scaleTf.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, dur) { EasingFunction = ease });
-            scaleTf.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, dur) { EasingFunction = ease });
             wrap.Effect = null;
         };
         return btn;

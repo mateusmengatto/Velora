@@ -62,7 +62,8 @@ public sealed class PlayerWidget : WidgetShellWindow
         _progressFill = null;
         _progressTrack = null;
 
-        var outer = new StackPanel();
+        bool isCompact = Cfg.PlayerStyle == "compact";
+        var outer = new StackPanel { Width = isCompact ? 268 : 344, Height = isCompact ? 56 : 68, VerticalAlignment = VerticalAlignment.Center };
         var row = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
 
         if (Cfg.PlayerStyle == "card")
@@ -150,14 +151,14 @@ public sealed class PlayerWidget : WidgetShellWindow
 
         outer.Children.Add(row);
 
-        // Subtle live progress bar
+        // Subtle live progress bar (always reserves slot via Opacity so height NEVER jumps)
         _progressTrack = new Border
         {
             Height = 3,
             CornerRadius = new CornerRadius(2),
             Background = new SolidColorBrush(ThemePalette.WithAlpha(Theme.Border, 100)),
-            Margin = new Thickness(0, 9, 0, 0),
-            Visibility = Visibility.Collapsed
+            Margin = new Thickness(0, 8, 0, 0),
+            Opacity = 0
         };
         _progressFill = new Border
         {
@@ -255,14 +256,14 @@ public sealed class PlayerWidget : WidgetShellWindow
         if (_progressTrack == null || _progressFill == null) return;
         if (dur.TotalSeconds > 1)
         {
-            _progressTrack.Visibility = Visibility.Visible;
+            _progressTrack.Opacity = 1;
             double frac = Math.Clamp(pos.TotalSeconds / dur.TotalSeconds, 0, 1);
-            double trackW = Math.Max(180, _progressTrack.ActualWidth > 10 ? _progressTrack.ActualWidth : 280);
+            double trackW = Math.Max(180, _progressTrack.ActualWidth > 10 ? _progressTrack.ActualWidth : 344);
             _progressFill.Width = frac * trackW;
         }
         else
         {
-            _progressTrack.Visibility = Visibility.Collapsed;
+            _progressTrack.Opacity = 0;
         }
     }
 

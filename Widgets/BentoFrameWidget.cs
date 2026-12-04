@@ -11,6 +11,8 @@ using System.Windows.Shapes;
 using System.Windows.Threading;
 using Velora.Core;
 using Velora.Services;
+using Velora.UI;
+using WpfBrush = System.Windows.Media.Brush;
 using WpfBrushes = System.Windows.Media.Brushes;
 using WpfButton = System.Windows.Controls.Button;
 using WpfColor = System.Windows.Media.Color;
@@ -46,8 +48,10 @@ public sealed class BentoFrameWidget : WidgetShellWindow
 
     // Live-updated controls
     private TextBlock? _clockTime;
+    private TextBlock? _clockTimeSub;
     private TextBlock? _clockDate;
     private TextBlock? _sysCompactTxt;
+    private bool _sysBarsVertical;
     private readonly Dictionary<string, (TextBlock Val, Border Bar)> _sysBars = new();
     private TextBlock? _playerBadge;
     private TextBlock? _playerTitle;
@@ -279,7 +283,8 @@ public sealed class BentoFrameWidget : WidgetShellWindow
     protected override void RebuildContent()
     {
         EnsureWatchers();
-        _clockTime = null; _clockDate = null; _sysCompactTxt = null;
+        _clockTime = null; _clockTimeSub = null; _clockDate = null; _sysCompactTxt = null;
+        _sysBarsVertical = false;
         _sysBars.Clear();
         _playerBadge = null; _playerTitle = null; _playerSub = null;
         _playerPlayBtn = null; _playerCoverBrush = null;
@@ -309,68 +314,122 @@ public sealed class BentoFrameWidget : WidgetShellWindow
 
     // =========================================================================
     // MODE A: SLIM EXPANDED HORIZONTAL BAR (TOP / BOTTOM APPBAR)
+    // Symmetrical 3-Zone Grid (1* Left | Auto Immutable Centered Taskbar | 1* Right)
     // =========================================================================
     private UIElement BuildSlimHorizontalEdgeBar()
     {
         CardBorder.CornerRadius = DockEdge == "top" ? new CornerRadius(0, 0, 14, 14) : new CornerRadius(14, 14, 0, 0);
-        CardBorder.Padding = new Thickness(8, 5, 8, 5);
+        CardBorder.Padding = new Thickness(8, 4, 8, 4);
         CardBorder.BorderThickness = DockEdge == "top" ? new Thickness(0, 0, 0, 1.2) : new Thickness(0, 1.2, 0, 0);
 
         var barGrid = new Grid { VerticalAlignment = VerticalAlignment.Stretch };
-        var activeSlots = Cfg.FrameSlots.Where(s => IsSlotEnabled(s.Id)).ToList();
+        int tbIdx = Cfg.FrameSlots.FindIndex(s => s.Id == "taskbar");
+        if (tbIdx < 0) tbIdx = Cfg.FrameSlots.Count / 2;
 
-        // Build clean compartments respecting slot order; "files" gets GridLength(1, Star) to expand cleanly!
-        var compartments = new List<(string Id, UIElement Element, bool Expand)>();
+        // Partition active non-taskbar widgets strictly by their position relative to the immutable center "taskbar"
+        var leftItems = new List<(string Id, UIElement El, bool Expand)>();
+        var rightItems = new List<(string Id, UIElement El, bool Expand)>();
 
-        foreach (var slot in activeSlots)
+        for (int i = 0; i < Cfg.FrameSlots.Count; i++)
         {
-            if (slot.Id == "clock") continue; // Clock pairs cleanly with System Tray at the right end
+            var slot = Cfg.FrameSlots[i];
+            if (slot.Id == "taskbar" || !IsSlotEnabled(slot.Id)) continue;
+
             UIElement? el = slot.Id switch
             {
-                "taskbar" => BuildSlimTaskbarSection(),
                 "files" => BuildSlimFilesSection(),
                 "player" => BuildSlimPlayerSection(),
                 "weather" => BuildSlimWeatherSection(),
                 "system" => BuildSlimSystemSection(),
                 "calendar" => BuildSlimCalendarButton(),
                 "notes" => BuildSlimNotesButton(),
+                "clock" => BuildSlimClockSection(),
                 _ => null
             };
-            if (el != null)
-                compartments.Add((slot.Id, el, slot.Id == "files"));
+            if (el == null) continue;
+
+            bool isLeft = i < tbIdx;
+            if (isLeft) leftItems.Add((slot.Id, el, slot.Id == "files"));
+            else rightItems.Add((slot.Id, el, slot.Id == "files"));
         }
 
-        // Rightmost unified System Tray + Clock + Quick Edge Switcher compartment
-        compartments.Add(("right_tray_clock", BuildSlimTrayAndClockSection(), !compartments.Any(c => c.Expand)));
-
-        bool hasStar = compartments.Any(c => c.Expand);
-        int colIdx = 0;
-        for (int i = 0; i < compartments.Count; i++)
+        // Build Left Wing Grid (aligned left, files expands cleanly if placed on left)
+        var leftGrid = new Grid { VerticalAlignment = VerticalAlignment.Stretch, HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch };
+        int lCol = 0;
+        for (int i = 0; i < leftItems.Count; i++)
         {
-            var (id, elem, expand) = compartments[i];
+            var (id, el, expand) = leftItems[i];
             if (i > 0)
             {
-                barGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                var div = MakeVerticalDivider();
-                Grid.SetColumn(div, colIdx++);
-                barGrid.Children.Add(div);
+                leftGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var d = MakeVerticalDivider();
+                Grid.SetColumn(d, lCol++);
+                leftGrid.Children.Add(d);
             }
-
-            barGrid.ColumnDefinitions.Add(new ColumnDefinition
-            {
-                Width = expand ? new GridLength(1, GridUnitType.Star) : GridLength.Auto
-            });
-
-            var compWrap = WrapSlimCompartment(id, elem);
-            Grid.SetColumn(compWrap, colIdx++);
-            barGrid.Children.Add(compWrap);
+            leftGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = expand ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+            var wrap = WrapSlimCompartment(id, el);
+            Grid.SetColumn(wrap, lCol++);
+            leftGrid.Children.Add(wrap);
         }
 
-        // If no expanding files section, add a spacer before right tray/clock so it stays aligned cleanly right
-        if (!hasStar && barGrid.ColumnDefinitions.Count >= 2)
+        // Build Right Wing Grid (aligned right, files expands cleanly if placed on right, System Tray pinned at far right)
+        var rightGrid = new Grid { VerticalAlignment = VerticalAlignment.Stretch, HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch };
+        bool rightHasExpand = rightItems.Any(x => x.Expand);
+        int rCol = 0;
+        if (!rightHasExpand)
         {
-            barGrid.ColumnDefinitions[barGrid.ColumnDefinitions.Count - 2].Width = new GridLength(1, GridUnitType.Star);
+            // Push right-side items cleanly to the right edge
+            rightGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            rCol++;
         }
+        for (int i = 0; i < rightItems.Count; i++)
+        {
+            var (id, el, expand) = rightItems[i];
+            if (i > 0)
+            {
+                rightGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var d = MakeVerticalDivider();
+                Grid.SetColumn(d, rCol++);
+                rightGrid.Children.Add(d);
+            }
+            rightGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = expand ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+            var wrap = WrapSlimCompartment(id, el);
+            Grid.SetColumn(wrap, rCol++);
+            rightGrid.Children.Add(wrap);
+        }
+        if (rightItems.Count > 0)
+        {
+            rightGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var d = MakeVerticalDivider();
+            Grid.SetColumn(d, rCol++);
+            rightGrid.Children.Add(d);
+        }
+        rightGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var trayWrap = WrapSlimCompartment("right_tray", BuildSlimTrayAndControlsSection());
+        Grid.SetColumn(trayWrap, rCol);
+        rightGrid.Children.Add(trayWrap);
+
+        // Symmetrical 3-Zone Bar: Left (1*) | Immutable Center Taskbar (Auto) | Right (1*)
+        barGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        barGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        barGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        leftGrid.Margin = new Thickness(0, 0, 8, 0);
+        Grid.SetColumn(leftGrid, 0);
+        barGrid.Children.Add(leftGrid);
+
+        if (Cfg.FrameIncludeTaskbar)
+        {
+            var centerWrap = WrapSlimCompartment("taskbar", BuildSlimTaskbarSection());
+            centerWrap.HorizontalAlignment = System.Windows.HorizontalAlignment.Center;
+            centerWrap.Margin = new Thickness(6, 0, 6, 0);
+            Grid.SetColumn(centerWrap, 1);
+            barGrid.Children.Add(centerWrap);
+        }
+
+        rightGrid.Margin = new Thickness(8, 0, 0, 0);
+        Grid.SetColumn(rightGrid, 2);
+        barGrid.Children.Add(rightGrid);
 
         return barGrid;
     }
@@ -378,22 +437,47 @@ public sealed class BentoFrameWidget : WidgetShellWindow
     private Border WrapSlimCompartment(string id, UIElement inner)
     {
         string divStyle = (Cfg.FrameDividerStyle ?? "cards").ToLowerInvariant();
+        string surf = (Cfg.SurfaceStyle ?? "glass").ToLowerInvariant();
+        bool showCard = divStyle == "cards" && surf != "minimal";
+
+        WpfBrush bg = WpfBrushes.Transparent;
+        WpfBrush borderBr = WpfBrushes.Transparent;
+        double bw = 0;
+
+        if (showCard)
+        {
+            if (surf == "neon")
+            {
+                bg = new SolidColorBrush(ThemePalette.WithAlpha(Theme.Bg, 145));
+                borderBr = new SolidColorBrush(ThemePalette.WithAlpha(Theme.AccentA, 155));
+                bw = 1.1;
+            }
+            else if (surf == "solid")
+            {
+                bg = new SolidColorBrush(ThemePalette.WithAlpha(Theme.Surface, 235));
+                borderBr = new SolidColorBrush(ThemePalette.WithAlpha(Theme.Border, 185));
+                bw = 1;
+            }
+            else
+            {
+                bg = new SolidColorBrush(ThemePalette.WithAlpha(Theme.Bg, 108));
+                borderBr = new SolidColorBrush(ThemePalette.WithAlpha(Theme.Border, 95));
+                bw = 1;
+            }
+        }
+
         var b = new Border
         {
             VerticalAlignment = VerticalAlignment.Stretch,
             Padding = new Thickness(7, 2, 7, 2),
             Margin = new Thickness(1, 0, 1, 0),
             CornerRadius = new CornerRadius(11),
-            Background = divStyle == "cards"
-                ? new SolidColorBrush(ThemePalette.WithAlpha(Theme.Bg, 108))
-                : WpfBrushes.Transparent,
-            BorderBrush = divStyle == "cards"
-                ? new SolidColorBrush(ThemePalette.WithAlpha(Theme.Border, 95))
-                : WpfBrushes.Transparent,
-            BorderThickness = new Thickness(divStyle == "cards" ? 1 : 0)
+            Background = bg,
+            BorderBrush = borderBr,
+            BorderThickness = new Thickness(bw)
         };
 
-        if (_editMode && id != "right_tray_clock")
+        if (_editMode && id is not ("right_tray" or "taskbar"))
         {
             var dp = new DockPanel();
             var arrows = new StackPanel { Orientation = WpfOrientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) };
@@ -408,29 +492,39 @@ public sealed class BentoFrameWidget : WidgetShellWindow
         else
         {
             b.Child = inner;
+            if (_editMode && id == "taskbar")
+            {
+                b.BorderBrush = new SolidColorBrush(ThemePalette.WithAlpha(Theme.AccentA, 140));
+                b.BorderThickness = new Thickness(1.2);
+                b.ToolTip = "TaskBar fixada no centro (imutável)";
+            }
         }
         return b;
     }
 
     private UIElement BuildSlimTaskbarSection()
     {
-        var row = new StackPanel { Orientation = WpfOrientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        // Always 100% visible, centered, with Apple macOS Dock Gaussian wave magnification (no clipped ScrollViewer!)
+        var row = new StackPanel
+        {
+            Orientation = WpfOrientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Center
+        };
         row.Children.Add(MakeSquareBtn("⊞", "Menu Iniciar (Win)", TaskbarStylerService.ToggleStartMenu, accent: true, sz: 34));
         row.Children.Add(MakeSquareBtn("V", "Abrir Velora Hub", () => OpenHubAction?.Invoke(), accent: false, sz: 34));
+        row.Children.Add(MakeVerticalDivider());
 
-        var appsScroll = new ScrollViewer
+        var appsPanel = new StackPanel
         {
-            MaxWidth = 520,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            Margin = new Thickness(4, 0, 0, 0),
-            VerticalAlignment = VerticalAlignment.Center
+            Orientation = WpfOrientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+            Margin = new Thickness(4, 2, 4, 2)
         };
-        appsScroll.PreviewMouseWheel += OnHorizontalWheel;
-        var appsPanel = new StackPanel { Orientation = WpfOrientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        _ = new AppleDockAnimator(appsPanel, maxScale: 1.36, liftPx: 6.0, sigmaPx: 54.0, liftDownward: DockEdge == "top");
         _runningAppsPanel = appsPanel;
-        appsScroll.Content = appsPanel;
-        row.Children.Add(appsScroll);
+        row.Children.Add(appsPanel);
         return row;
     }
 
@@ -656,18 +750,38 @@ public sealed class BentoFrameWidget : WidgetShellWindow
 
     private UIElement BuildSlimPlayerSection()
     {
-        var row = new StackPanel { Orientation = WpfOrientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        string style = (Cfg.PlayerStyle ?? "vinyl").ToLowerInvariant();
+        bool compact = style == "compact";
+        var row = new StackPanel { Width = compact ? 216 : 252, Orientation = WpfOrientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
 
-        var disc = new Grid { Width = 32, Height = 32, Margin = new Thickness(0, 0, 7, 0) };
-        _vinylRot = new RotateTransform(0, 16, 16);
-        disc.RenderTransform = _vinylRot;
-        disc.Children.Add(new Ellipse { Width = 32, Height = 32, Fill = Theme.AccentGradient() });
-        _playerCoverBrush = new ImageBrush { Stretch = Stretch.UniformToFill };
-        disc.Children.Add(new Ellipse { Width = 30, Height = 30, Fill = _playerCoverBrush });
-        disc.Children.Add(new Ellipse { Width = 5, Height = 5, Fill = Theme.BgBrush });
-        row.Children.Add(disc);
+        if (style == "card")
+        {
+            // Rounded square album cover art matching Card style
+            var coverBox = new Border
+            {
+                Width = 32, Height = 32, CornerRadius = new CornerRadius(7),
+                Margin = new Thickness(0, 0, 7, 0),
+                BorderBrush = Theme.AccentGradient(), BorderThickness = new Thickness(1.1),
+                Background = Theme.AccentGradient()
+            };
+            _playerCoverBrush = new ImageBrush { Stretch = Stretch.UniformToFill };
+            coverBox.Child = new Border { CornerRadius = new CornerRadius(6), Background = _playerCoverBrush };
+            row.Children.Add(coverBox);
+        }
+        else if (!compact)
+        {
+            // Spinning vinyl disc matching Vinyl style
+            var disc = new Grid { Width = 32, Height = 32, Margin = new Thickness(0, 0, 7, 0) };
+            _vinylRot = new RotateTransform(0, 16, 16);
+            disc.RenderTransform = _vinylRot;
+            disc.Children.Add(new Ellipse { Width = 32, Height = 32, Fill = Theme.AccentGradient() });
+            _playerCoverBrush = new ImageBrush { Stretch = Stretch.UniformToFill };
+            disc.Children.Add(new Ellipse { Width = 30, Height = 30, Fill = _playerCoverBrush });
+            disc.Children.Add(new Ellipse { Width = 5, Height = 5, Fill = Theme.BgBrush });
+            row.Children.Add(disc);
+        }
 
-        var meta = new StackPanel { MaxWidth = 140, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
+        var meta = new StackPanel { Width = compact ? 132 : 128, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
         _playerTitle = new TextBlock { Text = "Player", FontSize = 11.5, FontWeight = FontWeights.Bold, Foreground = Theme.TextPrimaryBrush, TextTrimming = TextTrimming.CharacterEllipsis };
         _playerSub = new TextBlock { Text = "Spotify / Rádio", FontSize = 9.5, Foreground = Theme.TextMutedBrush, TextTrimming = TextTrimming.CharacterEllipsis };
         meta.Children.Add(_playerTitle);
@@ -686,25 +800,108 @@ public sealed class BentoFrameWidget : WidgetShellWindow
         var w = _weather.Current;
         double temp = w == null ? 0 : (Cfg.WeatherFahrenheit ? w.TempC * 9 / 5 + 32 : w.TempC);
         string unit = Cfg.WeatherFahrenheit ? "°F" : "°C";
+        string style = (Cfg.WeatherStyle ?? "sky").ToLowerInvariant();
+        string tip = w != null ? $"{w.City}: {w.ConditionPt}\nSensação {w.FeelsLikeC:0}°C · Umidade {w.Humidity}% · Vento {w.WindKmh:0} km/h" : "Clima";
 
-        var row = new StackPanel
+        if (style == "line")
         {
-            Orientation = WpfOrientation.Horizontal,
-            VerticalAlignment = VerticalAlignment.Center,
-            ToolTip = w != null ? $"{w.City}: {w.ConditionPt}\nSensação {w.FeelsLikeC:0}°C · Umidade {w.Humidity}% · Vento {w.WindKmh:0} km/h" : "Clima"
-        };
-        row.Children.Add(new TextBlock { Text = w?.IconGlyph ?? "⛅", FontSize = 18, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 0) });
-        var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        sp.Children.Add(new TextBlock { Text = w != null ? $"{temp:0}{unit}" : "--°", FontSize = 13, FontWeight = FontWeights.Bold, Foreground = Theme.TextPrimaryBrush });
-        sp.Children.Add(new TextBlock { Text = w?.City ?? "Clima", FontSize = 9, Foreground = Theme.TextMutedBrush, Margin = new Thickness(0, -2, 0, 0) });
+            var line = new StackPanel { Width = 140, Orientation = WpfOrientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, ToolTip = tip };
+            line.Children.Add(new TextBlock { Text = w?.IconGlyph ?? "⛅", FontSize = 16, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 0) });
+            line.Children.Add(new TextBlock { Text = w != null ? $"{temp:0}{unit}" : "--°", FontSize = 12.5, FontWeight = FontWeights.Bold, Foreground = Theme.TextPrimaryBrush, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 0) });
+            line.Children.Add(new TextBlock { Text = w?.City ?? "Clima", FontSize = 10, Foreground = Theme.TextMutedBrush, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 68, TextTrimming = TextTrimming.CharacterEllipsis });
+            return line;
+        }
+
+        var row = new StackPanel { Orientation = WpfOrientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        var fgMain = style == "sky" ? WpfBrushes.White : Theme.TextPrimaryBrush;
+        var fgSub = style == "sky" ? new SolidColorBrush(WpfColor.FromArgb(215, 232, 240, 255)) : Theme.TextMutedBrush;
+
+        row.Children.Add(new TextBlock { Text = w?.IconGlyph ?? "⛅", FontSize = 17, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 0) });
+        var sp = new StackPanel { Width = 78, VerticalAlignment = VerticalAlignment.Center };
+        sp.Children.Add(new TextBlock { Text = w != null ? $"{temp:0}{unit}" : "--°", FontSize = 12.5, FontWeight = FontWeights.Bold, Foreground = style == "minimal" ? Theme.AccentABrush : fgMain });
+        sp.Children.Add(new TextBlock { Text = w?.City ?? "Clima", FontSize = 9, Foreground = fgSub, Margin = new Thickness(0, -2, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
         row.Children.Add(sp);
+
+        if (style == "sky")
+        {
+            bool day = w?.IsDay ?? (DateTime.Now.Hour is >= 6 and < 18);
+            int hr = DateTime.Now.Hour;
+            WpfColor c1 = !day ? WpfColor.FromArgb(215, 16, 24, 54) : (hr is >= 17 and <= 19 ? WpfColor.FromArgb(215, 192, 88, 66) : WpfColor.FromArgb(215, 28, 86, 152));
+            WpfColor c2 = !day ? WpfColor.FromArgb(215, 38, 28, 76) : (hr is >= 17 and <= 19 ? WpfColor.FromArgb(215, 68, 34, 82) : WpfColor.FromArgb(215, 18, 44, 86));
+            return new Border
+            {
+                Width = 120, Height = 36, CornerRadius = new CornerRadius(9), Padding = new Thickness(7, 2, 7, 2),
+                Background = new LinearGradientBrush(c1, c2, new System.Windows.Point(0, 0), new System.Windows.Point(1, 1)),
+                BorderBrush = new SolidColorBrush(ThemePalette.WithAlpha(Colors.White, 65)), BorderThickness = new Thickness(0.8),
+                VerticalAlignment = VerticalAlignment.Center, ToolTip = tip, Child = row
+            };
+        }
+
+        row.Width = 114;
+        row.ToolTip = tip;
         return row;
     }
 
     private UIElement BuildSlimSystemSection()
     {
+        string style = (Cfg.SysStyle ?? "line").ToLowerInvariant();
+
+        if (style == "bars")
+        {
+            // Sleek vertical mini equalizer meters fitting inside the slim bar height
+            _sysBarsVertical = true;
+            var row = new StackPanel { Width = 152, Height = 36, Orientation = WpfOrientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            void AddCol(string key, string lbl)
+            {
+                var col = new StackPanel { Width = 36, HorizontalAlignment = System.Windows.HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                var tr = new Grid { Width = 10, Height = 20, VerticalAlignment = VerticalAlignment.Bottom };
+                tr.Children.Add(new Border { Background = new SolidColorBrush(ThemePalette.WithAlpha(Theme.Border, 130)), CornerRadius = new CornerRadius(3) });
+                var fl = new Border { Background = Theme.AccentGradient(), CornerRadius = new CornerRadius(3), VerticalAlignment = VerticalAlignment.Bottom, Height = 4 };
+                tr.Children.Add(fl);
+                var val = new TextBlock { Text = lbl, FontSize = 8, FontWeight = FontWeights.Bold, Foreground = Theme.TextMutedBrush, HorizontalAlignment = System.Windows.HorizontalAlignment.Center, Margin = new Thickness(0, 1, 0, 0) };
+                col.Children.Add(tr); col.Children.Add(val);
+                row.Children.Add(col);
+                _sysBars[key] = (val, fl);
+            }
+            if (Cfg.SysShowCpu) AddCol("cpu", "CPU");
+            if (Cfg.SysShowRam) AddCol("ram", "RAM");
+            if (Cfg.SysShowDisk) AddCol("disk", "SSD");
+            if (Cfg.SysShowPing) AddCol("ping", "PNG");
+            return row;
+        }
+
+        if (style == "card")
+        {
+            // Compact 2-bar horizontal meter card (CPU & RAM) fitting strictly within bar height
+            _sysBarsVertical = false;
+            var grid = new UniformGrid { Width = 168, Height = 34, Columns = 2, VerticalAlignment = VerticalAlignment.Center };
+            void AddMiniBar(string key, string lbl)
+            {
+                var sp = new StackPanel { Margin = new Thickness(3, 0, 3, 0), VerticalAlignment = VerticalAlignment.Center };
+                var top = new DockPanel();
+                var v = new TextBlock { Text = "--", FontSize = 9.5, FontWeight = FontWeights.Bold, Foreground = Theme.TextPrimaryBrush };
+                DockPanel.SetDock(v, Dock.Right);
+                top.Children.Add(v);
+                top.Children.Add(new TextBlock { Text = lbl, FontSize = 9, Foreground = Theme.TextMutedBrush });
+                sp.Children.Add(top);
+                var tr = new Border { Height = 4, CornerRadius = new CornerRadius(2), Background = new SolidColorBrush(ThemePalette.WithAlpha(Theme.Border, 125)), Margin = new Thickness(0, 2, 0, 0) };
+                var fl = new Border { Height = 4, Width = 6, HorizontalAlignment = System.Windows.HorizontalAlignment.Left, CornerRadius = new CornerRadius(2), Background = Theme.AccentGradient() };
+                tr.Child = fl; sp.Children.Add(tr);
+                grid.Children.Add(sp);
+                _sysBars[key] = (v, fl);
+            }
+            if (Cfg.SysShowCpu) AddMiniBar("cpu", "CPU");
+            if (Cfg.SysShowRam) AddMiniBar("ram", "RAM");
+            if (_sysBars.Count < 2 && Cfg.SysShowDisk) AddMiniBar("disk", "SSD");
+            if (_sysBars.Count < 2 && Cfg.SysShowPing) AddMiniBar("ping", "PING");
+            return grid;
+        }
+
         _sysCompactTxt = new TextBlock
         {
+            Width = 168,
+            TextAlignment = TextAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
             FontFamily = new System.Windows.Media.FontFamily("Cascadia Mono, Consolas, Segoe UI"),
             FontSize = 11, FontWeight = FontWeights.SemiBold,
             Foreground = Theme.TextPrimaryBrush,
@@ -715,7 +912,43 @@ public sealed class BentoFrameWidget : WidgetShellWindow
 
     private UIElement BuildSlimCalendarButton()
     {
-        _calPopBtn = MakeTinyBtn($"📅 {DateTime.Today:dd MMM}", "Abrir Calendário Mensal", () =>
+        string style = (Cfg.CalendarStyle ?? "month").ToLowerInvariant();
+        var today = DateTime.Today;
+
+        if (style == "day")
+        {
+            // Sleek mini tear-off day badge fitting within bar height
+            var badge = new Border
+            {
+                Width = 34, Height = 34, CornerRadius = new CornerRadius(8),
+                Background = new SolidColorBrush(ThemePalette.WithAlpha(Theme.Surface, 190)),
+                BorderBrush = Theme.AccentABrush, BorderThickness = new Thickness(1)
+            };
+            var sp = new StackPanel();
+            sp.Children.Add(new Border
+            {
+                Background = Theme.AccentGradient(), CornerRadius = new CornerRadius(7, 7, 0, 0), Padding = new Thickness(0, 1, 0, 1),
+                Child = new TextBlock { Text = today.ToString("MMM", PtBr).ToUpperInvariant()[..3], FontSize = 7.5, FontWeight = FontWeights.Bold, Foreground = Theme.OnAccentBrush, HorizontalAlignment = System.Windows.HorizontalAlignment.Center }
+            });
+            sp.Children.Add(new TextBlock { Text = today.Day.ToString("00"), FontSize = 13, FontWeight = FontWeights.ExtraBold, Foreground = Theme.TextPrimaryBrush, HorizontalAlignment = System.Windows.HorizontalAlignment.Center, Margin = new Thickness(0, -1, 0, 0) });
+            badge.Child = sp;
+
+            _calPopBtn = new WpfButton { Content = badge, Background = WpfBrushes.Transparent, BorderThickness = new Thickness(0), Cursor = System.Windows.Input.Cursors.Hand, ToolTip = "Abrir Calendário Mensal" };
+            var tpl = new ControlTemplate(typeof(WpfButton));
+            tpl.VisualTree = new FrameworkElementFactory(typeof(ContentPresenter));
+            _calPopBtn.Template = tpl;
+            _calPopBtn.Click += (_, _) =>
+            {
+                if (_calPopup == null) return;
+                _calPopup.Placement = DockEdge == "bottom" ? PlacementMode.Top : PlacementMode.Bottom;
+                _calPopup.IsOpen = !_calPopup.IsOpen;
+            };
+            _calPopup = MakeGlassPopup(_calPopBtn, BuildCalendarCell(), 240);
+            return _calPopBtn;
+        }
+
+        string label = style == "line" ? $"{today.ToString("ddd", PtBr).ToUpperInvariant()} · {today:dd MMM}" : $"📅 {today:dd MMM}";
+        _calPopBtn = MakeTinyBtn(label, "Abrir Calendário Mensal", () =>
         {
             if (_calPopup == null) return;
             _calPopup.Placement = DockEdge == "bottom" ? PlacementMode.Top : PlacementMode.Bottom;
@@ -742,7 +975,67 @@ public sealed class BentoFrameWidget : WidgetShellWindow
         return _notesPopBtn;
     }
 
-    private UIElement BuildSlimTrayAndClockSection()
+    private UIElement BuildSlimClockSection()
+    {
+        var ff = new System.Windows.Media.FontFamily(string.IsNullOrWhiteSpace(Cfg.ClockFont) ? "Segoe UI" : Cfg.ClockFont);
+        string style = (Cfg.ClockStyle ?? "grand").ToLowerInvariant();
+
+        if (style == "split")
+        {
+            var row = new StackPanel { Width = 92, Height = 34, Orientation = WpfOrientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Cursor = System.Windows.Input.Cursors.Hand };
+            row.MouseLeftButtonUp += (_, _) => SystemTrayService.OpenNotificationCenter();
+            _clockTime = new TextBlock { FontFamily = ff, FontSize = 14, FontWeight = FontWeights.Bold, Foreground = Theme.TextPrimaryBrush, HorizontalAlignment = System.Windows.HorizontalAlignment.Center };
+            _clockTimeSub = new TextBlock { FontFamily = ff, FontSize = 14, FontWeight = FontWeights.Bold, Foreground = Theme.AccentABrush, HorizontalAlignment = System.Windows.HorizontalAlignment.Center };
+            var p1 = new Border { Width = 34, Padding = new Thickness(4, 3, 4, 3), CornerRadius = new CornerRadius(7), Background = new SolidColorBrush(ThemePalette.WithAlpha(Theme.Bg, 175)), BorderBrush = new SolidColorBrush(ThemePalette.WithAlpha(Theme.Border, 130)), BorderThickness = new Thickness(1), Child = _clockTime };
+            var p2 = new Border { Width = 34, Padding = new Thickness(4, 3, 4, 3), CornerRadius = new CornerRadius(7), Background = new SolidColorBrush(ThemePalette.WithAlpha(Theme.Bg, 175)), BorderBrush = new SolidColorBrush(ThemePalette.WithAlpha(Theme.AccentA, 130)), BorderThickness = new Thickness(1), Child = _clockTimeSub };
+            row.Children.Add(p1);
+            row.Children.Add(new TextBlock { Text = ":", FontFamily = ff, FontSize = 13, FontWeight = FontWeights.Bold, Foreground = Theme.AccentABrush, Margin = new Thickness(3, 0, 3, 1), VerticalAlignment = VerticalAlignment.Center });
+            row.Children.Add(p2);
+            return row;
+        }
+
+        if (style == "ring")
+        {
+            var pill = new Border
+            {
+                Width = 78, Height = 34, CornerRadius = new CornerRadius(99),
+                BorderBrush = Theme.AccentGradient(), BorderThickness = new Thickness(1.6),
+                Background = new SolidColorBrush(ThemePalette.WithAlpha(Theme.Bg, 135)),
+                Cursor = System.Windows.Input.Cursors.Hand, VerticalAlignment = VerticalAlignment.Center
+            };
+            pill.MouseLeftButtonUp += (_, _) => SystemTrayService.OpenNotificationCenter();
+            _clockTime = new TextBlock { FontFamily = ff, FontSize = 13.5, FontWeight = FontWeights.Bold, Foreground = Theme.TextPrimaryBrush, HorizontalAlignment = System.Windows.HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            pill.Child = _clockTime;
+            return pill;
+        }
+
+        var cb = new StackPanel { Width = Cfg.ClockShowSeconds ? 80 : 68, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 2, 0), Cursor = System.Windows.Input.Cursors.Hand };
+        cb.MouseLeftButtonUp += (_, _) => SystemTrayService.OpenNotificationCenter();
+        _clockTime = new TextBlock
+        {
+            FontFamily = ff,
+            FontSize = style == "minimal" ? 14.5 : 15,
+            FontWeight = style == "minimal" ? FontWeights.Light : FontWeights.Bold,
+            Foreground = Theme.TextPrimaryBrush,
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Center
+        };
+        cb.Children.Add(_clockTime);
+        if (Cfg.ClockShowDate)
+        {
+            _clockDate = new TextBlock
+            {
+                FontSize = 9,
+                FontWeight = style == "grand" ? FontWeights.SemiBold : FontWeights.Normal,
+                Foreground = style == "minimal" ? Theme.AccentABrush : Theme.TextMutedBrush,
+                HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+                Margin = new Thickness(0, -1, 0, 0)
+            };
+            cb.Children.Add(_clockDate);
+        }
+        return cb;
+    }
+
+    private UIElement BuildSlimTrayAndControlsSection()
     {
         var row = new StackPanel { Orientation = WpfOrientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
 
@@ -751,7 +1044,8 @@ public sealed class BentoFrameWidget : WidgetShellWindow
         {
             _trayChevronBtn = MakeTrayGlyph("⌃", "Ícones da Bandeja", ToggleTrayPopup);
             row.Children.Add(_trayChevronBtn);
-            _trayInlinePanel = new StackPanel { Orientation = WpfOrientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            _trayInlinePanel = new StackPanel { Width = 122, Orientation = WpfOrientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            _ = new AppleDockAnimator(_trayInlinePanel, maxScale: 1.24, liftPx: 3.5, sigmaPx: 38.0, liftDownward: DockEdge == "top");
             row.Children.Add(_trayInlinePanel);
 
             _netBtn = MakeTrayGlyph("🌐", "Rede — Win+A", SystemTrayService.OpenQuickSettings);
@@ -768,18 +1062,6 @@ public sealed class BentoFrameWidget : WidgetShellWindow
 
             row.Children.Add(MakeTrayGlyph("🔔", "Notificações (Win+N)", SystemTrayService.OpenNotificationCenter));
             BuildTrayPopup();
-        }
-
-        // Clock
-        if (Cfg.ClockEnabled)
-        {
-            var cb = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 0), Cursor = System.Windows.Input.Cursors.Hand };
-            cb.MouseLeftButtonUp += (_, _) => SystemTrayService.OpenNotificationCenter();
-            _clockTime = new TextBlock { FontSize = 13.5, FontWeight = FontWeights.Bold, Foreground = Theme.TextPrimaryBrush, HorizontalAlignment = System.Windows.HorizontalAlignment.Right };
-            _clockDate = new TextBlock { FontSize = 9.5, Foreground = Theme.TextMutedBrush, HorizontalAlignment = System.Windows.HorizontalAlignment.Right, Margin = new Thickness(0, -1, 0, 0) };
-            cb.Children.Add(_clockTime);
-            cb.Children.Add(_clockDate);
-            row.Children.Add(cb);
         }
 
         // Quick Edit + Edge switch + Show Desktop
@@ -898,7 +1180,7 @@ public sealed class BentoFrameWidget : WidgetShellWindow
             BorderThickness = divStyle == "lines" ? new Thickness(0, 0, 0, 1) : new Thickness(divStyle == "cards" ? 1 : 0)
         };
 
-        if (_editMode)
+        if (_editMode && slot.Id != "taskbar")
         {
             var sp = new StackPanel();
             var bar = new DockPanel { Margin = new Thickness(0, 0, 0, 5) };
@@ -1139,9 +1421,9 @@ public sealed class BentoFrameWidget : WidgetShellWindow
     private UIElement BuildClockCell(bool wide)
     {
         var ff = new System.Windows.Media.FontFamily(string.IsNullOrWhiteSpace(Cfg.ClockFont) ? "Segoe UI" : Cfg.ClockFont);
-        var sp = new StackPanel { HorizontalAlignment = wide ? System.Windows.HorizontalAlignment.Center : System.Windows.HorizontalAlignment.Left };
+        var sp = new StackPanel { Height = 72, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = wide ? System.Windows.HorizontalAlignment.Center : System.Windows.HorizontalAlignment.Left };
         _clockTime = new TextBlock { FontFamily = ff, FontSize = wide ? 44 : 34, FontWeight = FontWeights.Bold, Foreground = Theme.TextPrimaryBrush };
-        _clockDate = new TextBlock { FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Theme.AccentABrush, Margin = new Thickness(0, -2, 0, 0) };
+        _clockDate = new TextBlock { FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Theme.AccentABrush, Margin = new Thickness(0, -2, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
         sp.Children.Add(_clockTime);
         if (Cfg.ClockShowDate) sp.Children.Add(_clockDate);
         return sp;
@@ -1151,23 +1433,23 @@ public sealed class BentoFrameWidget : WidgetShellWindow
     {
         var w = _weather.Current;
         double temp = w == null ? 0 : (Cfg.WeatherFahrenheit ? w.TempC * 9 / 5 + 32 : w.TempC);
-        var sp = new StackPanel();
+        var sp = new StackPanel { Height = 76, VerticalAlignment = VerticalAlignment.Center };
         var top = new DockPanel();
         var ico = new TextBlock { Text = w?.IconGlyph ?? "⛅", FontSize = 26, VerticalAlignment = VerticalAlignment.Center };
         DockPanel.SetDock(ico, Dock.Right);
         top.Children.Add(ico);
         var left = new StackPanel();
-        left.Children.Add(new TextBlock { Text = (w?.City ?? "CLIMA").ToUpperInvariant(), FontSize = 9.5, FontWeight = FontWeights.Bold, Foreground = Theme.AccentABrush });
+        left.Children.Add(new TextBlock { Text = (w?.City ?? "CLIMA").ToUpperInvariant(), FontSize = 9.5, FontWeight = FontWeights.Bold, Foreground = Theme.AccentABrush, TextTrimming = TextTrimming.CharacterEllipsis });
         left.Children.Add(new TextBlock { Text = w != null ? $"{temp:0}{(Cfg.WeatherFahrenheit ? "°F" : "°C")}" : "--°", FontSize = 24, FontWeight = FontWeights.Bold, Foreground = Theme.TextPrimaryBrush });
         top.Children.Add(left);
         sp.Children.Add(top);
-        sp.Children.Add(new TextBlock { Text = w?.ConditionPt ?? "Carregando...", FontSize = 10.5, Foreground = Theme.TextMutedBrush });
+        sp.Children.Add(new TextBlock { Text = w?.ConditionPt ?? "Carregando...", FontSize = 10.5, Foreground = Theme.TextMutedBrush, TextTrimming = TextTrimming.CharacterEllipsis });
         return sp;
     }
 
     private UIElement BuildSystemCell()
     {
-        var sp = new StackPanel();
+        var sp = new StackPanel { Height = 122 };
         sp.Children.Add(new TextBlock { Text = "SISTEMA", FontSize = 9.5, FontWeight = FontWeights.Bold, Foreground = Theme.AccentABrush, Margin = new Thickness(0, 0, 0, 5) });
         void AddM(string key, string label)
         {
@@ -1193,7 +1475,7 @@ public sealed class BentoFrameWidget : WidgetShellWindow
 
     private UIElement BuildPlayerCell()
     {
-        var outer = new StackPanel();
+        var outer = new StackPanel { Height = 58, VerticalAlignment = VerticalAlignment.Center };
         var row = new DockPanel();
         var ctrls = new StackPanel { Orientation = WpfOrientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
         DockPanel.SetDock(ctrls, Dock.Right);
@@ -1221,7 +1503,7 @@ public sealed class BentoFrameWidget : WidgetShellWindow
         row.Children.Add(info);
         outer.Children.Add(row);
 
-        _playerProgTrack = new Border { Height = 3, CornerRadius = new CornerRadius(2), Background = new SolidColorBrush(ThemePalette.WithAlpha(Theme.Border, 100)), Margin = new Thickness(0, 7, 0, 0), Visibility = Visibility.Collapsed };
+        _playerProgTrack = new Border { Height = 3, CornerRadius = new CornerRadius(2), Background = new SolidColorBrush(ThemePalette.WithAlpha(Theme.Border, 100)), Margin = new Thickness(0, 7, 0, 0), Opacity = 0 };
         _playerProgFill = new Border { Height = 3, Width = 0, HorizontalAlignment = System.Windows.HorizontalAlignment.Left, CornerRadius = new CornerRadius(2), Background = Theme.AccentGradient() };
         _playerProgTrack.Child = _playerProgFill;
         outer.Children.Add(_playerProgTrack);
@@ -1231,7 +1513,7 @@ public sealed class BentoFrameWidget : WidgetShellWindow
     private UIElement BuildCalendarCell()
     {
         var today = DateTime.Today;
-        var sp = new StackPanel();
+        var sp = new StackPanel { Height = 166 };
         var hdr = new DockPanel { Margin = new Thickness(0, 0, 0, 5) };
         var nav = new StackPanel { Orientation = WpfOrientation.Horizontal };
         DockPanel.SetDock(nav, Dock.Right);
@@ -1265,9 +1547,23 @@ public sealed class BentoFrameWidget : WidgetShellWindow
 
     private UIElement BuildNotesCell()
     {
-        var sp = new StackPanel();
-        sp.Children.Add(new TextBlock { Text = "NOTAS & TAREFAS", FontSize = 9.5, FontWeight = FontWeights.Bold, Foreground = Theme.AccentABrush, Margin = new Thickness(0, 0, 0, 5) });
-        foreach (var item in NotesStore.Items.Take(5))
+        var root = new DockPanel { Height = 166 };
+        var hdr = new TextBlock { Text = "NOTAS & TAREFAS", FontSize = 9.5, FontWeight = FontWeights.Bold, Foreground = Theme.AccentABrush, Margin = new Thickness(0, 0, 0, 5) };
+        DockPanel.SetDock(hdr, Dock.Top);
+        root.Children.Add(hdr);
+
+        var box = new Border { Background = new SolidColorBrush(ThemePalette.WithAlpha(Theme.Surface, 120)), BorderBrush = new SolidColorBrush(ThemePalette.WithAlpha(Theme.Border, 130)), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(6, 3, 6, 3), Margin = new Thickness(0, 5, 0, 0) };
+        DockPanel.SetDock(box, Dock.Bottom);
+        var tb = new WpfTextBox { Background = WpfBrushes.Transparent, Foreground = Theme.TextPrimaryBrush, CaretBrush = Theme.AccentABrush, BorderThickness = new Thickness(0), FontSize = 10.5 };
+        var ph = new TextBlock { Text = "+ Nova nota...", Foreground = Theme.TextMutedBrush, FontSize = 10.5, IsHitTestVisible = false };
+        tb.TextChanged += (_, _) => ph.Visibility = string.IsNullOrEmpty(tb.Text) ? Visibility.Visible : Visibility.Collapsed;
+        tb.KeyDown += (_, e) => { if (e.Key == Key.Enter && !string.IsNullOrWhiteSpace(tb.Text)) { NotesStore.Add(tb.Text); tb.Clear(); } };
+        var g = new Grid(); g.Children.Add(ph); g.Children.Add(tb); box.Child = g;
+        root.Children.Add(box);
+
+        var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        var list = new StackPanel();
+        foreach (var item in NotesStore.Items)
         {
             var r = new DockPanel { Margin = new Thickness(0, 1.5, 0, 2) };
             string id = item.Id;
@@ -1278,16 +1574,11 @@ public sealed class BentoFrameWidget : WidgetShellWindow
             DockPanel.SetDock(del, Dock.Right);
             r.Children.Add(chk); r.Children.Add(del);
             r.Children.Add(new TextBlock { Text = item.Text, FontSize = 11, TextWrapping = TextWrapping.Wrap, Foreground = item.Done ? Theme.TextMutedBrush : Theme.TextPrimaryBrush, TextDecorations = item.Done ? TextDecorations.Strikethrough : null });
-            sp.Children.Add(r);
+            list.Children.Add(r);
         }
-        var box = new Border { Background = new SolidColorBrush(ThemePalette.WithAlpha(Theme.Surface, 120)), BorderBrush = new SolidColorBrush(ThemePalette.WithAlpha(Theme.Border, 130)), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(6, 3, 6, 3), Margin = new Thickness(0, 4, 0, 0) };
-        var tb = new WpfTextBox { Background = WpfBrushes.Transparent, Foreground = Theme.TextPrimaryBrush, CaretBrush = Theme.AccentABrush, BorderThickness = new Thickness(0), FontSize = 10.5 };
-        var ph = new TextBlock { Text = "+ Nova nota...", Foreground = Theme.TextMutedBrush, FontSize = 10.5, IsHitTestVisible = false };
-        tb.TextChanged += (_, _) => ph.Visibility = string.IsNullOrEmpty(tb.Text) ? Visibility.Visible : Visibility.Collapsed;
-        tb.KeyDown += (_, e) => { if (e.Key == Key.Enter && !string.IsNullOrWhiteSpace(tb.Text)) { NotesStore.Add(tb.Text); tb.Clear(); } };
-        var g = new Grid(); g.Children.Add(ph); g.Children.Add(tb); box.Child = g;
-        sp.Children.Add(box);
-        return sp;
+        scroll.Content = list;
+        root.Children.Add(scroll);
+        return root;
     }
 
     // ==================== LIVE RUNNING APPS, FILES & TRAY ====================
@@ -1353,15 +1644,24 @@ public sealed class BentoFrameWidget : WidgetShellWindow
             var icon = ShellIconService.GetIcon(pinned);
             var btn = MakeAppIconBtn(icon, System.IO.Path.GetFileNameWithoutExtension(pinned), false, false);
             string p = pinned;
-            btn.Click += (_, _) => { try { Process.Start(new ProcessStartInfo(p) { UseShellExecute = true }); } catch { } };
+            btn.Click += (_, _) =>
+            {
+                AppleDockAnimator.TriggerClickBounce(btn, downward: DockEdge == "top");
+                try { Process.Start(new ProcessStartInfo(p) { UseShellExecute = true }); } catch { }
+            };
             _runningAppsPanel.Children.Add(btn);
         }
 
-        foreach (var w in wins.Take(14))
+        foreach (var w in wins)
         {
             var btn = MakeAppIconBtn(w.Icon, w.Title, true, w.IsForeground);
             var captured = w;
-            btn.Click += (_, _) => { TaskbarStylerService.FocusOrMinimize(captured.Hwnd, captured.IsForeground, captured.IsMinimized); _lastWindowSig = ""; };
+            btn.Click += (_, _) =>
+            {
+                AppleDockAnimator.TriggerClickBounce(btn, downward: DockEdge == "top");
+                TaskbarStylerService.FocusOrMinimize(captured.Hwnd, captured.IsForeground, captured.IsMinimized);
+                _lastWindowSig = "";
+            };
             var cm = new ContextMenu();
             var mClose = new MenuItem { Header = "Fechar janela" };
             mClose.Click += (_, _) => TaskbarStylerService.CloseWindow(captured.Hwnd);
@@ -1459,18 +1759,29 @@ public sealed class BentoFrameWidget : WidgetShellWindow
 
     private WpfButton MakeTrayAppBtn(TrayAppItem app)
     {
-        var wrap = new Border { Width = 26, Height = 26, CornerRadius = new CornerRadius(7), Background = new SolidColorBrush(ThemePalette.WithAlpha(Theme.Bg, 80)), BorderBrush = new SolidColorBrush(ThemePalette.WithAlpha(Theme.Border, 70)), BorderThickness = new Thickness(1) };
+        var wrap = new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(7), Background = new SolidColorBrush(ThemePalette.WithAlpha(Theme.Bg, 85)), BorderBrush = new SolidColorBrush(ThemePalette.WithAlpha(Theme.Border, 75)), BorderThickness = new Thickness(1) };
         if (app.Icon != null)
         {
-            var img = new WpfImage { Source = app.Icon, Width = 16, Height = 16, Stretch = Stretch.Uniform };
+            var img = new WpfImage { Source = app.Icon, Width = 18, Height = 18, Stretch = Stretch.Uniform };
             RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
             wrap.Child = img;
         }
-        var btn = new WpfButton { Content = wrap, Margin = new Thickness(1.5), Background = WpfBrushes.Transparent, BorderThickness = new Thickness(0), Cursor = System.Windows.Input.Cursors.Hand, ToolTip = $"{app.Name}\nClique para abrir" };
+        else
+        {
+            string initial = string.IsNullOrWhiteSpace(app.Name) ? "•" : app.Name.Trim()[0].ToString().ToUpperInvariant();
+            wrap.Child = new TextBlock { Text = initial, FontSize = 11, FontWeight = FontWeights.Bold, Foreground = Theme.AccentABrush, HorizontalAlignment = System.Windows.HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        }
+        var btn = new WpfButton { Content = wrap, Margin = new Thickness(1.5), Background = WpfBrushes.Transparent, BorderThickness = new Thickness(0), Cursor = System.Windows.Input.Cursors.Hand, ToolTip = $"{app.Name}\nClique: Abrir · Direito: Menu de funções" };
         var tpl = new ControlTemplate(typeof(WpfButton));
         tpl.VisualTree = new FrameworkElementFactory(typeof(ContentPresenter));
         btn.Template = tpl;
-        btn.Click += (_, _) => { if (_trayPopup != null) _trayPopup.IsOpen = false; SystemTrayService.ActivateTrayApp(app, OpenHubAction); };
+        btn.ContextMenu = SystemTrayService.BuildTrayContextMenu(app, OpenHubAction, _sysMedia);
+        btn.Click += (_, _) =>
+        {
+            AppleDockAnimator.TriggerClickBounce(btn, downward: DockEdge == "top");
+            if (_trayPopup != null) _trayPopup.IsOpen = false;
+            SystemTrayService.ActivateTrayApp(app, OpenHubAction);
+        };
         return btn;
     }
 
@@ -1508,7 +1819,15 @@ public sealed class BentoFrameWidget : WidgetShellWindow
         {
             var now = DateTime.Now;
             string hh = Cfg.Clock24Hour ? now.ToString("HH") : now.ToString("hh");
-            _clockTime.Text = Cfg.ClockShowSeconds ? $"{hh}:{now:mm}:{now:ss}" : $"{hh}:{now:mm}";
+            if (_clockTimeSub != null)
+            {
+                _clockTime.Text = hh;
+                _clockTimeSub.Text = now.ToString("mm");
+            }
+            else
+            {
+                _clockTime.Text = Cfg.ClockShowSeconds ? $"{hh}:{now:mm}:{now:ss}" : $"{hh}:{now:mm}";
+            }
             if (_clockDate != null)
                 _clockDate.Text = IsHorizontalEdge ? now.ToString("dd/MM/yyyy") : now.ToString("dddd, dd MMM", PtBr);
         }
@@ -1528,12 +1847,20 @@ public sealed class BentoFrameWidget : WidgetShellWindow
             void Upd(string k, string t, double pct)
             {
                 if (!_sysBars.TryGetValue(k, out var r)) return;
-                r.Val.Text = t;
-                double tw = r.Bar.Parent is FrameworkElement p && p.ActualWidth > 20 ? p.ActualWidth : 160;
-                r.Bar.Width = Math.Clamp(pct / 100.0, 0.04, 1.0) * tw;
+                if (_sysBarsVertical)
+                {
+                    r.Bar.Height = Math.Clamp(pct / 100.0, 0.12, 1.0) * 20.0;
+                    r.Val.ToolTip = $"{k.ToUpperInvariant()}: {t}";
+                }
+                else
+                {
+                    r.Val.Text = t;
+                    double tw = r.Bar.Parent is FrameworkElement p && p.ActualWidth > 16 ? p.ActualWidth : (IsHorizontalEdge ? 74 : 160);
+                    r.Bar.Width = Math.Clamp(pct / 100.0, 0.06, 1.0) * tw;
+                }
             }
             Upd("cpu", $"{s.CpuPercent:0}%", s.CpuPercent);
-            Upd("ram", $"{s.RamUsedGb:0.0}/{s.RamTotalGb:0}G", s.RamPercent);
+            Upd("ram", IsHorizontalEdge ? $"{s.RamPercent:0}%" : $"{s.RamUsedGb:0.0}/{s.RamTotalGb:0}G", s.RamPercent);
             Upd("disk", $"{s.DiskPercent:0}%", s.DiskPercent);
             Upd("ping", s.PingMs >= 0 ? $"{s.PingMs}ms" : "--", s.PingMs >= 0 ? Math.Min(100, s.PingMs) : 5);
         }
@@ -1573,11 +1900,11 @@ public sealed class BentoFrameWidget : WidgetShellWindow
         {
             if (dur.TotalSeconds > 1)
             {
-                _playerProgTrack.Visibility = Visibility.Visible;
+                _playerProgTrack.Opacity = 1;
                 double tw = _playerProgTrack.ActualWidth > 20 ? _playerProgTrack.ActualWidth : 180;
                 _playerProgFill.Width = Math.Clamp(pos.TotalSeconds / dur.TotalSeconds, 0, 1) * tw;
             }
-            else _playerProgTrack.Visibility = Visibility.Collapsed;
+            else _playerProgTrack.Opacity = 0;
         }
     }
 
@@ -1606,7 +1933,8 @@ public sealed class BentoFrameWidget : WidgetShellWindow
 
     private void MoveSlot(string id, int dir)
     {
-        var activeIds = Cfg.FrameSlots.Where(s => IsSlotEnabled(s.Id)).Select(s => s.Id).ToList();
+        if (id == "taskbar") return; // Taskbar stays immutably centered
+        var activeIds = Cfg.FrameSlots.Where(s => s.Id == "taskbar" || IsSlotEnabled(s.Id)).Select(s => s.Id).ToList();
         int p = activeIds.IndexOf(id);
         int t = p + dir;
         if (p < 0 || t < 0 || t >= activeIds.Count) return;

@@ -424,16 +424,17 @@ public sealed class MainHubWindow : Window
             wFrame.Children.Add(MakeSliderRow("Escala", _cfg.FrameScale, 0.7, 1.5, v => $"{v:0.00}x", v => { _cfg.FrameScale = v; Commit(); }));
         }
 
-        // Customizer list for slot order & span
-        wFrame.Children.Add(new TextBlock { Text = "Ordem das Divisões (ou clique em ✎ direto na barra):", FontSize = 11, Foreground = _theme.TextMutedBrush, Margin = new Thickness(0, 8, 0, 5) });
+        // Customizer list for slot order: Taskbar is immutable at center; other widgets move freely Left <-> Right around it!
+        wFrame.Children.Add(new TextBlock { Text = "Ordem das Divisões (TaskBar fixa no centro; mova os outros widgets entre Esquerda e Direita):", FontSize = 11, Foreground = _theme.TextMutedBrush, Margin = new Thickness(0, 8, 0, 5) });
         var slotList = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
         for (int i = 0; i < _cfg.FrameSlots.Count; i++)
         {
             int idx = i;
             var slot = _cfg.FrameSlots[i];
+            bool isTaskbar = slot.Id == "taskbar";
             string lbl = slot.Id switch
             {
-                "taskbar" => "🪟 Tarefas",
+                "taskbar" => "🪟 Tarefas 🔒 CENTRO",
                 "files" => "📁 Arquivos",
                 "clock" => "⏱ Relógio",
                 "weather" => "⛅ Clima",
@@ -445,37 +446,53 @@ public sealed class MainHubWindow : Window
             };
             var pill = new Border
             {
-                Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(8, 4, 6, 4),
+                Margin = new Thickness(0, 0, 6, 6),
+                Padding = new Thickness(9, 4, isTaskbar ? 9 : 6, 4),
                 CornerRadius = new CornerRadius(10),
-                Background = new SolidColorBrush(ThemePalette.WithAlpha(_theme.Bg, 155)),
-                BorderBrush = new SolidColorBrush(ThemePalette.WithAlpha(_theme.Border, 145)),
+                Background = isTaskbar
+                    ? _theme.AccentGradient()
+                    : new SolidColorBrush(ThemePalette.WithAlpha(_theme.Bg, 155)),
+                BorderBrush = isTaskbar
+                    ? _theme.AccentABrush
+                    : new SolidColorBrush(ThemePalette.WithAlpha(_theme.Border, 145)),
                 BorderThickness = new Thickness(1)
             };
             var pr = new StackPanel { Orientation = WpfOrientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            pr.Children.Add(new TextBlock { Text = lbl, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = _theme.TextPrimaryBrush, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
-
-            var bUp = MakeTopGlyphBtn("‹", "Mover antes", () =>
+            pr.Children.Add(new TextBlock
             {
-                if (idx > 0) { (_cfg.FrameSlots[idx], _cfg.FrameSlots[idx - 1]) = (_cfg.FrameSlots[idx - 1], _cfg.FrameSlots[idx]); Commit(); }
+                Text = lbl,
+                FontSize = 11.5,
+                FontWeight = isTaskbar ? FontWeights.ExtraBold : FontWeights.SemiBold,
+                Foreground = isTaskbar ? _theme.OnAccentBrush : _theme.TextPrimaryBrush,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, isTaskbar ? 0 : 6, 0)
             });
-            bUp.Width = 22; bUp.Height = 20; bUp.Margin = new Thickness(1, 0, 1, 0);
-            var bDn = MakeTopGlyphBtn("›", "Mover depois", () =>
-            {
-                if (idx < _cfg.FrameSlots.Count - 1) { (_cfg.FrameSlots[idx], _cfg.FrameSlots[idx + 1]) = (_cfg.FrameSlots[idx + 1], _cfg.FrameSlots[idx]); Commit(); }
-            });
-            bDn.Width = 22; bDn.Height = 20; bDn.Margin = new Thickness(1, 0, 2, 0);
-            pr.Children.Add(bUp); pr.Children.Add(bDn);
 
-            if (_cfg.FrameDockEdge == "floating")
+            if (!isTaskbar)
             {
-                var bSpan = MakeTopGlyphBtn(slot.Span >= 2 ? "2×" : "1×", "Alternar largura (1 ou 2 colunas)", () =>
+                var bUp = MakeTopGlyphBtn("‹", "Mover para esquerda (ou cruzar para o lado esquerdo da TaskBar)", () =>
                 {
-                    slot.Span = slot.Span >= 2 ? 1 : 2;
-                    Commit();
+                    if (idx > 0) { (_cfg.FrameSlots[idx], _cfg.FrameSlots[idx - 1]) = (_cfg.FrameSlots[idx - 1], _cfg.FrameSlots[idx]); Commit(); }
                 });
-                bSpan.Width = 26; bSpan.Height = 20; bSpan.Margin = new Thickness(1, 0, 0, 0);
-                if (slot.Span >= 2) { bSpan.Background = _theme.AccentGradient(); bSpan.Foreground = _theme.OnAccentBrush; }
-                pr.Children.Add(bSpan);
+                bUp.Width = 22; bUp.Height = 20; bUp.Margin = new Thickness(1, 0, 1, 0);
+                var bDn = MakeTopGlyphBtn("›", "Mover para direita (ou cruzar para o lado direito da TaskBar)", () =>
+                {
+                    if (idx < _cfg.FrameSlots.Count - 1) { (_cfg.FrameSlots[idx], _cfg.FrameSlots[idx + 1]) = (_cfg.FrameSlots[idx + 1], _cfg.FrameSlots[idx]); Commit(); }
+                });
+                bDn.Width = 22; bDn.Height = 20; bDn.Margin = new Thickness(1, 0, 2, 0);
+                pr.Children.Add(bUp); pr.Children.Add(bDn);
+
+                if (_cfg.FrameDockEdge == "floating")
+                {
+                    var bSpan = MakeTopGlyphBtn(slot.Span >= 2 ? "2×" : "1×", "Alternar largura (1 ou 2 colunas)", () =>
+                    {
+                        slot.Span = slot.Span >= 2 ? 1 : 2;
+                        Commit();
+                    });
+                    bSpan.Width = 26; bSpan.Height = 20; bSpan.Margin = new Thickness(1, 0, 0, 0);
+                    if (slot.Span >= 2) { bSpan.Background = _theme.AccentGradient(); bSpan.Foreground = _theme.OnAccentBrush; }
+                    pr.Children.Add(bSpan);
+                }
             }
 
             pill.Child = pr;

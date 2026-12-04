@@ -41,18 +41,18 @@ public sealed class ClockWidget : WidgetShellWindow
         {
             case "split":
             {
-                var root = new StackPanel { HorizontalAlignment = System.Windows.HorizontalAlignment.Center };
+                var root = new StackPanel { Width = 224, Height = 104, HorizontalAlignment = System.Windows.HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
                 var row = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Center };
-                _timeMain = new TextBlock { FontFamily = ff, FontSize = 44, FontWeight = FontWeights.Bold, Foreground = Theme.TextPrimaryBrush };
-                var colon = new TextBlock { Text = ":", FontFamily = ff, FontSize = 40, FontWeight = FontWeights.Light, Foreground = Theme.AccentABrush, Margin = new Thickness(8, 0, 8, 4), VerticalAlignment = VerticalAlignment.Center };
-                _timeSub = new TextBlock { FontFamily = ff, FontSize = 44, FontWeight = FontWeights.Bold, Foreground = Theme.AccentABrush };
-                var b1 = new Border { Background = new SolidColorBrush(ThemePalette.WithAlpha(Theme.Bg, 160)), CornerRadius = new CornerRadius(12), Padding = new Thickness(12, 4, 12, 4), Child = _timeMain };
-                var b2 = new Border { Background = new SolidColorBrush(ThemePalette.WithAlpha(Theme.Bg, 160)), CornerRadius = new CornerRadius(12), Padding = new Thickness(12, 4, 12, 4), Child = _timeSub };
+                _timeMain = new TextBlock { FontFamily = ff, FontSize = 44, FontWeight = FontWeights.Bold, Foreground = Theme.TextPrimaryBrush, TextAlignment = TextAlignment.Center, Width = 64 };
+                var colon = new TextBlock { Text = ":", FontFamily = ff, FontSize = 40, FontWeight = FontWeights.Light, Foreground = Theme.AccentABrush, Margin = new Thickness(6, 0, 6, 4), VerticalAlignment = VerticalAlignment.Center };
+                _timeSub = new TextBlock { FontFamily = ff, FontSize = 44, FontWeight = FontWeights.Bold, Foreground = Theme.AccentABrush, TextAlignment = TextAlignment.Center, Width = 64 };
+                var b1 = new Border { Background = new SolidColorBrush(ThemePalette.WithAlpha(Theme.Bg, 160)), CornerRadius = new CornerRadius(12), Padding = new Thickness(10, 4, 10, 4), Child = _timeMain };
+                var b2 = new Border { Background = new SolidColorBrush(ThemePalette.WithAlpha(Theme.Bg, 160)), CornerRadius = new CornerRadius(12), Padding = new Thickness(10, 4, 10, 4), Child = _timeSub };
                 row.Children.Add(b1); row.Children.Add(colon); row.Children.Add(b2);
                 root.Children.Add(row);
                 if (Cfg.ClockShowDate)
                 {
-                    _dateText = new TextBlock { FontSize = 12, Foreground = Theme.TextMutedBrush, HorizontalAlignment = System.Windows.HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 0) };
+                    _dateText = new TextBlock { FontSize = 12, Foreground = Theme.TextMutedBrush, HorizontalAlignment = System.Windows.HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
                     root.Children.Add(_dateText);
                 }
                 ContentHost.Child = root;
@@ -60,14 +60,14 @@ public sealed class ClockWidget : WidgetShellWindow
             }
             case "vertical":
             {
-                var sp = new StackPanel { HorizontalAlignment = System.Windows.HorizontalAlignment.Center };
+                var sp = new StackPanel { Width = 148, Height = 170, HorizontalAlignment = System.Windows.HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
                 _timeMain = new TextBlock { FontFamily = ff, FontSize = 68, FontWeight = FontWeights.ExtraBold, Foreground = Theme.TextPrimaryBrush, LineHeight = 64, Effect = shadow, HorizontalAlignment = System.Windows.HorizontalAlignment.Center };
                 _timeSub = new TextBlock { FontFamily = ff, FontSize = 68, FontWeight = FontWeights.Light, Foreground = Theme.AccentABrush, LineHeight = 64, Effect = shadow, HorizontalAlignment = System.Windows.HorizontalAlignment.Center };
                 sp.Children.Add(_timeMain);
                 sp.Children.Add(_timeSub);
                 if (Cfg.ClockShowDate)
                 {
-                    _dateText = new TextBlock { FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Theme.TextPrimaryBrush, Opacity = 0.85, Effect = shadow, HorizontalAlignment = System.Windows.HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) };
+                    _dateText = new TextBlock { FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = Theme.TextPrimaryBrush, Opacity = 0.85, Effect = shadow, HorizontalAlignment = System.Windows.HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
                     sp.Children.Add(_dateText);
                 }
                 ContentHost.Child = sp;
@@ -75,12 +75,12 @@ public sealed class ClockWidget : WidgetShellWindow
             }
             case "ring":
             {
-                var grid = new Grid { Width = 148, Height = 148 };
+                var grid = new Grid { Width = 152, Height = 152 };
                 var bgRing = new Ellipse { Width = 136, Height = 136, Stroke = new SolidColorBrush(ThemePalette.WithAlpha(Theme.Border, 140)), StrokeThickness = 4 };
                 _secArc = new Path { Stroke = Theme.AccentGradient(), StrokeThickness = 4.5, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
                 var center = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = System.Windows.HorizontalAlignment.Center };
-                _timeMain = new TextBlock { FontFamily = ff, FontSize = 30, FontWeight = FontWeights.Bold, Foreground = Theme.TextPrimaryBrush, HorizontalAlignment = System.Windows.HorizontalAlignment.Center };
-                _dateText = new TextBlock { FontSize = 11, Foreground = Theme.TextMutedBrush, HorizontalAlignment = System.Windows.HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 0) };
+                _timeMain = new TextBlock { FontFamily = ff, FontSize = 28, FontWeight = FontWeights.Bold, Foreground = Theme.TextPrimaryBrush, HorizontalAlignment = System.Windows.HorizontalAlignment.Center };
+                _dateText = new TextBlock { FontSize = 10.5, Foreground = Theme.TextMutedBrush, HorizontalAlignment = System.Windows.HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 0), MaxWidth = 108, TextTrimming = TextTrimming.CharacterEllipsis };
                 center.Children.Add(_timeMain);
                 if (Cfg.ClockShowDate) center.Children.Add(_dateText);
                 grid.Children.Add(bgRing);
@@ -91,12 +91,12 @@ public sealed class ClockWidget : WidgetShellWindow
             }
             case "minimal":
             {
-                var sp = new StackPanel();
+                var sp = new StackPanel { Width = 228, Height = 96, VerticalAlignment = VerticalAlignment.Center };
                 _timeMain = new TextBlock { FontFamily = ff, FontSize = 52, FontWeight = FontWeights.Light, Foreground = Theme.TextPrimaryBrush, Effect = shadow };
                 sp.Children.Add(_timeMain);
                 if (Cfg.ClockShowDate)
                 {
-                    _dateText = new TextBlock { FontSize = 13, Foreground = Theme.AccentABrush, FontWeight = FontWeights.Medium, Effect = shadow, Margin = new Thickness(3, -4, 0, 0) };
+                    _dateText = new TextBlock { FontSize = 13, Foreground = Theme.AccentABrush, FontWeight = FontWeights.Medium, Effect = shadow, Margin = new Thickness(3, -4, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
                     sp.Children.Add(_dateText);
                 }
                 ContentHost.Child = sp;
@@ -104,11 +104,11 @@ public sealed class ClockWidget : WidgetShellWindow
             }
             default: // grand
             {
-                var sp = new StackPanel();
+                var sp = new StackPanel { Width = 264, Height = 132, VerticalAlignment = VerticalAlignment.Center };
                 _timeMain = new TextBlock
                 {
                     FontFamily = ff,
-                    FontSize = 74,
+                    FontSize = 72,
                     FontWeight = FontWeights.Bold,
                     Foreground = Theme.TextPrimaryBrush,
                     Effect = shadow
@@ -126,7 +126,7 @@ public sealed class ClockWidget : WidgetShellWindow
                         HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
                         Margin = new Thickness(2, -2, 0, 0)
                     };
-                    _dateText = new TextBlock { FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = Theme.TextPrimaryBrush };
+                    _dateText = new TextBlock { FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Theme.TextPrimaryBrush, MaxWidth = 230, TextTrimming = TextTrimming.CharacterEllipsis };
                     pill.Child = _dateText;
                     sp.Children.Add(pill);
                 }

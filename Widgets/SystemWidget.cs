@@ -33,10 +33,15 @@ public sealed class SystemWidget : WidgetShellWindow
         {
             _lineText = new TextBlock
             {
+                Width = 376,
+                Height = 22,
+                TextAlignment = TextAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
                 FontFamily = new System.Windows.Media.FontFamily("Cascadia Mono, Consolas, Segoe UI"),
-                FontSize = 12.5,
+                FontSize = 12,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = Theme.TextPrimaryBrush
+                Foreground = Theme.TextPrimaryBrush,
+                VerticalAlignment = VerticalAlignment.Center
             };
             ContentHost.Child = _lineText;
             Tick();
@@ -45,7 +50,7 @@ public sealed class SystemWidget : WidgetShellWindow
 
         if (Cfg.SysStyle == "bars")
         {
-            var sp = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
+            var sp = new StackPanel { Width = 216, Height = 94, Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Center };
             void AddCol(string key, string label)
             {
                 var col = new StackPanel { Width = 44, Margin = new Thickness(4, 0, 4, 0), HorizontalAlignment = System.Windows.HorizontalAlignment.Center };
@@ -69,7 +74,7 @@ public sealed class SystemWidget : WidgetShellWindow
         }
 
         // Default: card
-        var root = new StackPanel { Width = 224 };
+        var root = new StackPanel { Width = 232, Height = 192 };
         var hdr = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
         hdr.Children.Add(new TextBlock { Text = "SISTEMA", FontSize = 10.5, FontWeight = FontWeights.Bold, Foreground = Theme.AccentABrush });
         var up = new TextBlock { Text = "ONLINE", FontSize = 9.5, Foreground = Theme.TextMutedBrush, HorizontalAlignment = System.Windows.HorizontalAlignment.Right };
