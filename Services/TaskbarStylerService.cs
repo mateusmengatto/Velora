@@ -169,13 +169,18 @@ public static class TaskbarStylerService
     private static List<IntPtr> GetTaskbarHandles()
     {
         var list = new List<IntPtr>();
-        IntPtr primary = FindWindow("Shell_TrayWnd", null);
-        if (primary != IntPtr.Zero) list.Add(primary);
+        int myPid = Environment.ProcessId;
+        var sb = new StringBuilder(64);
         EnumWindows((h, _) =>
         {
-            var sb = new StringBuilder(64);
+            sb.Clear();
             GetClassName(h, sb, sb.Capacity);
-            if (sb.ToString() == "Shell_SecondaryTrayWnd") list.Add(h);
+            string cls = sb.ToString();
+            if (cls is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd")
+            {
+                GetWindowThreadProcessId(h, out uint pid);
+                if (pid != myPid) list.Add(h);
+            }
             return true;
         }, IntPtr.Zero);
         return list;

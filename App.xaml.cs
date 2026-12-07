@@ -65,6 +65,10 @@ public partial class App : System.Windows.Application
         _theme = Themes.Resolve(_cfg);
         NotesStore.Load();
 
+        // Start 100% Native System Tray Host (Shell_TrayWnd WM_COPYDATA proxy + Explorer forwarder)
+        NativeTrayHostService.Start();
+        NativeTrayHostService.Start();
+
         // Services
         _sysMon = new SysMonitorService();
         _weather = new WeatherService();
@@ -233,7 +237,9 @@ public partial class App : System.Windows.Application
         try { _animTimer?.Stop(); } catch { }
         try { _secTimer?.Stop(); } catch { }
         try { _weatherTimer?.Stop(); } catch { }
+        try { NativeTrayHostService.Stop(); } catch { }
         try { AppBarService.UnregisterAll(); } catch { }
+        try { NativeTrayHostService.Stop(); } catch { }
         try { CursorSkinService.RestoreSystemCursors(); } catch { }
         try { TaskbarStylerService.RestoreNativeTaskbar(); } catch { }
         try { if (_cfg?.HideDesktopIcons == true) SystemControls.SetDesktopIconsHidden(false); } catch { }

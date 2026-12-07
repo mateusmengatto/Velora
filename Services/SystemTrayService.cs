@@ -18,7 +18,8 @@ public sealed record TrayAppItem(
     string ExePath,
     int ProcessId,
     bool IsPromoted,
-    ImageSource? Icon);
+    ImageSource? Icon,
+    NativeTrayIcon? NativeIcon = null);
 
 public sealed record SystemTrayStatus(
     int VolumePercent,
@@ -249,6 +250,7 @@ public static class SystemTrayService
     public static List<TrayAppItem> GetRunningTrayApps()
     {
         var byExe = new Dictionary<string, (TrayAppItem Item, bool HasSnap)>(StringComparer.OrdinalIgnoreCase);
+        var promotedExes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         try
         {
@@ -280,17 +282,16 @@ public static class SystemTrayService
 
                         object? promObj = sub.GetValue("IsPromoted");
                         bool isPromoted = promObj != null && Convert.ToInt32(promObj) == 1;
+                        if (isPromoted) promotedExes.Add(exePath);
 
-                        // Priority 1: Exact Windows 11 tray PNG stored in IconSnapshot (works for Spotify/UWP, NVIDIA, PowerToys Awake, etc.!)
                         byte[]? snapBytes = sub.GetValue("IconSnapshot") as byte[];
                         ImageSource? icon = DecodeIconSnapshot(subName, snapBytes);
                         bool hasSnap = icon != null;
 
-                        // Priority 2: Extract icon from executable file
                         if (icon == null && File.Exists(exePath))
                             icon = ShellIconService.GetIcon(exePath);
 
-                        var candidate = new TrayAppItem(tip, exePath, pid, isPromoted, icon);
+                        var candidate = new TrayAppItem(tip, exePath, pid, isPromoted, icon, NativeIcon: null);
 
                         if (!byExe.TryGetValue(exePath, out var existing))
                         {
@@ -298,7 +299,6 @@ public static class SystemTrayService
                         }
                         else
                         {
-                            // Prefer entry with real IconSnapshot, or promoted, or non-generic tooltip
                             bool better = (!existing.HasSnap && hasSnap)
                                 || (existing.HasSnap == hasSnap && !existing.Item.IsPromoted && isPromoted)
                                 || (existing.HasSnap == hasSnap && existing.Item.Icon == null && icon != null);
@@ -312,9 +312,42 @@ public static class SystemTrayService
         }
         catch { }
 
-        return byExe.Values
-            .Select(v => v.Item)
+        // Overlay 100% LIVE native icons captured directly by NativeTrayHostService (WM_COPYDATA):
+        // Gives instant 0ms native PostMessage clicks + live dynamic HICON + live tooltips!
+        var liveList = new List<TrayAppItem>();
+        var coveredExes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var nat in NativeTrayHostService.GetLiveIcons())
+        {
+            string exe = nat.ExePath ?? "";
+            string stem = string.IsNullOrWhiteSpace(exe) ? "" : Path.GetFileNameWithoutExtension(exe);
+            if (!string.IsNullOrEmpty(stem) && IgnoredProcs.Contains(stem)) continue;
+
+            string tip = !string.IsNullOrWhiteSpace(nat.Tooltip)
+                ? nat.Tooltip
+                : (!string.IsNullOrEmpty(exe) && byExe.TryGetValue(exe, out var regMatch) ? regMatch.Item.Name : stem);
+            if (string.IsNullOrWhiteSpace(tip)) tip = "App";
+
+            ImageSource? ico = nat.Icon;
+            if (ico == null && !string.IsNullOrEmpty(exe) && byExe.TryGetValue(exe, out var regM))
+                ico = regM.Item.Icon;
+            if (ico == null && File.Exists(exe))
+                ico = ShellIconService.GetIcon(exe);
+
+            bool promoted = !string.IsNullOrEmpty(exe) && promotedExes.Contains(exe);
+            liveList.Add(new TrayAppItem(tip, exe, nat.ProcessId, promoted, ico, NativeIcon: nat));
+            if (!string.IsNullOrEmpty(exe)) coveredExes.Add(exe);
+        }
+
+        // Keep any remaining running tray apps (e.g., elevated admin apps) via registry snapshot + UIA fallback
+        foreach (var kv in byExe)
+        {
+            if (!coveredExes.Contains(kv.Key))
+                liveList.Add(kv.Value.Item);
+        }
+
+        return liveList
             .OrderByDescending(x => x.IsPromoted)
+            .ThenByDescending(x => x.NativeIcon != null)
             .ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
@@ -480,7 +513,16 @@ public static class SystemTrayService
             return;
         }
 
-        // MUST run on an STA thread so UIAutomation can talk to Windows 11 XAML DesktopWindowContentBridge!
+        // PRIORITY 1: 100% NATIVE 0ms PostMessage directly to the app's tray HWND (ZERO Windows taskbar flash!)
+        var nativeIcon = item.NativeIcon ?? NativeTrayHostService.FindByKeyOrProcess(null, item.ProcessId, item.ExePath);
+        if (nativeIcon != null &&
+            NativeTrayHostService.SendNativeClick(nativeIcon, rightClick, clickScreenX, clickScreenY))
+        {
+            WriteDiagLog($"[{DateTime.Now:HH:mm:ss}] NATIVE 0ms {(rightClick ? "RIGHT" : "LEFT")}-CLICK -> '{item.Name}' HWND=0x{nativeIcon.OwnerHwnd.ToInt64():X} Msg=0x{nativeIcon.CallbackMessage:X} Ver={nativeIcon.Version} at ({clickScreenX},{clickScreenY})");
+            return;
+        }
+
+        // PRIORITY 2 (fallback for elevated admin apps): STA UIA dispatch on Explorer's real taskbar
         var sta = new Thread(() =>
         {
             bool handled = InvokeNativeTrayClickCore(item, rightClick, clickScreenX, clickScreenY);
@@ -505,7 +547,7 @@ public static class SystemTrayService
     {
         if (!Monitor.TryEnter(NativeMenuLock, 300)) return false;
 
-        IntPtr trayHwnd = FindWindow("Shell_TrayWnd", null);
+        IntPtr trayHwnd = NativeTrayHostService.RealExplorerTrayHwnd;
         if (trayHwnd == IntPtr.Zero) { Monitor.Exit(NativeMenuLock); return false; }
 
         var log = new StringBuilder();

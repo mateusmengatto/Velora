@@ -55,6 +55,8 @@ public sealed class TaskbarWidget : WidgetShellWindow
         _sysMon = sysMon;
         _sysMedia = sysMedia;
         _sysMedia.Changed += () => Dispatcher.Invoke(UpdateStatusPills);
+        NativeTrayHostService.IconsChanged += () => Dispatcher.BeginInvoke(() => { if (IsVisible) RefreshTrayAppsAsync(force: true); });
+        NativeTrayHostService.IconsChanged += () => Dispatcher.BeginInvoke(() => { if (IsVisible) RefreshTrayAppsAsync(force: true); });
         ApplyConfig(theme);
     }
 
@@ -330,7 +332,7 @@ public sealed class TaskbarWidget : WidgetShellWindow
         _ = Task.Run(() =>
         {
             var items = SystemTrayService.GetRunningTrayApps();
-            string sig = string.Join("|", items.Select(i => $"{i.ExePath}:{i.IsPromoted}"));
+            string sig = string.Join("|", items.Select(i => $"{i.ExePath}:{i.Name}:{i.IsPromoted}:{i.NativeIcon?.UpdatedAt.Ticks}"));
             if (!force && sig == _lastTraySig) return;
             _lastTraySig = sig;
             _trayApps = items;

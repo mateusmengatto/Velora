@@ -121,6 +121,8 @@ public sealed class BentoFrameWidget : WidgetShellWindow
         NotesStore.Changed += () => Dispatcher.Invoke(() => { if (IsVisible) RebuildContent(); });
         _media.StateChanged += () => Dispatcher.Invoke(SyncPlayerCell);
         _sysMedia.Changed += () => Dispatcher.Invoke(SyncPlayerCell);
+        NativeTrayHostService.IconsChanged += () => Dispatcher.BeginInvoke(() => { if (IsVisible) RefreshTrayAppsAsync(force: true); });
+        NativeTrayHostService.IconsChanged += () => Dispatcher.BeginInvoke(() => { if (IsVisible) RefreshTrayAppsAsync(force: true); });
         Closed += (_, _) =>
         {
             AppBarService.Unregister(this);
@@ -1733,7 +1735,7 @@ public sealed class BentoFrameWidget : WidgetShellWindow
         _ = Task.Run(() =>
         {
             var items = SystemTrayService.GetRunningTrayApps();
-            string sig = string.Join("|", items.Select(i => $"{i.ExePath}:{i.IsPromoted}"));
+            string sig = string.Join("|", items.Select(i => $"{i.ExePath}:{i.Name}:{i.IsPromoted}:{i.NativeIcon?.UpdatedAt.Ticks}"));
             if (!force && sig == _lastTraySig) return;
             _lastTraySig = sig;
             _trayApps = items;
