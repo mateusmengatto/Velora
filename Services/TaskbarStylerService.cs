@@ -150,6 +150,17 @@ public static class TaskbarStylerService
     [DllImport("user32.dll")]
     private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
 
+    private const uint WS_EX_LAYERED = 0x00080000;
+    private const uint LWA_ALPHA = 0x00000002;
+
+    [DllImport("user32.dll")]
+    private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint crKey, byte bAlpha, uint dwFlags);
+
+    public static volatile bool PauseNativeHide;
+
     private static bool _nativeModified;
     private static bool _nativeHidden;
     private static string _lastAppliedSig = "";
@@ -184,6 +195,7 @@ public static class TaskbarStylerService
 
             if (wantHide)
             {
+                if (PauseNativeHide) return;
                 foreach (var h in handles) ShowWindow(h, SW_HIDE);
                 _nativeHidden = true;
                 _nativeModified = true;
@@ -264,8 +276,10 @@ public static class TaskbarStylerService
     {
         try
         {
+            PauseNativeHide = false;
             foreach (var h in GetTaskbarHandles())
             {
+                EnsureOpaque(h);
                 ShowWindow(h, SW_SHOW);
                 SetWindowRgn(h, IntPtr.Zero, true);
                 SetAccent(h, ACCENT_DISABLED, WpfColor.FromArgb(0, 0, 0, 0));
@@ -273,6 +287,20 @@ public static class TaskbarStylerService
             _nativeHidden = false;
             _nativeModified = false;
             _lastAppliedSig = "";
+        }
+        catch { }
+    }
+
+    public static void EnsureOpaque(IntPtr hwnd)
+    {
+        try
+        {
+            int ex = GetWindowLong(hwnd, GWL_EXSTYLE);
+            if ((ex & (int)WS_EX_LAYERED) != 0)
+            {
+                SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+                SetWindowLong(hwnd, GWL_EXSTYLE, ex & ~(int)WS_EX_LAYERED);
+            }
         }
         catch { }
     }

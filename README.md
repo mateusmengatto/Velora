@@ -121,7 +121,7 @@ Todos os widgets possuem dimensões fixas, podem ser arrastados livremente pela 
 | **Ícone de app na TaskBar** | Clique esquerdo | Pulo elástico + foca ou minimiza a janela |
 | **Ícone de app na TaskBar** | Clique direito | *Focar*, *Minimizar*, *Fixar/Desafixar*, *Fechar* |
 | **Ícone da Bandeja (`⌃` ou inline)** | Clique esquerdo | Abre/restaura o aplicativo em segundo plano |
-| **Ícone da Bandeja (`⌃` ou inline)** | Clique direito | Menu de funções do app (Steam, Spotify, OneDrive, NVIDIA, *Menu Nativo*, *Explorer*, *Reiniciar*, *Encerrar*) |
+| **Ícone da Bandeja (`⌃` ou inline)** | Clique direito | Abre diretamente o **menu nativo original** do próprio aplicativo (Steam, NVIDIA, PowerToys, OneDrive, OpenRGB, Spotify, etc.) |
 | **Ícone de Volume (`🔊`)** | Rolar rodinha do mouse | Aumenta / diminui o volume master do Windows |
 | **Ícone de Volume (`🔊`)** | Clique esquerdo / direito | Mutar áudio / Abrir Configurações Rápidas (`Win+A`) |
 | **Ícone de Rede (`🌐/📶`)** | Clique esquerdo | Abre Configurações Rápidas do Windows (`Win+A`) |

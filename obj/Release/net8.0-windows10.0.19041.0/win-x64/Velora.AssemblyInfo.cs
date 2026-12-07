@@ -14,7 +14,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Release")]
 [assembly: System.Reflection.AssemblyDescriptionAttribute("Desktop Customization, Widgets, Live Effects, Audio Visualizer & Ambience Suite")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+6452bccf1f52becd09ceb3951f9e8770936829c1")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+755a60f6d449f12e5b048b49a2e40f3e23489565")]
 [assembly: System.Reflection.AssemblyProductAttribute("Velora")]
 [assembly: System.Reflection.AssemblyTitleAttribute("Velora")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

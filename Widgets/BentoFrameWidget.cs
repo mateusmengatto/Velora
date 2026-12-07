@@ -1771,16 +1771,28 @@ public sealed class BentoFrameWidget : WidgetShellWindow
             string initial = string.IsNullOrWhiteSpace(app.Name) ? "•" : app.Name.Trim()[0].ToString().ToUpperInvariant();
             wrap.Child = new TextBlock { Text = initial, FontSize = 11, FontWeight = FontWeights.Bold, Foreground = Theme.AccentABrush, HorizontalAlignment = System.Windows.HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         }
-        var btn = new WpfButton { Content = wrap, Margin = new Thickness(1.5), Background = WpfBrushes.Transparent, BorderThickness = new Thickness(0), Cursor = System.Windows.Input.Cursors.Hand, ToolTip = $"{app.Name}\nClique: Abrir · Direito: Menu de funções" };
+        var btn = new WpfButton { Content = wrap, Margin = new Thickness(1.5), Background = WpfBrushes.Transparent, BorderThickness = new Thickness(0), Cursor = System.Windows.Input.Cursors.Hand, ToolTip = $"{app.Name}\nClique: Abrir · Direito: Menu nativo do app" };
         var tpl = new ControlTemplate(typeof(WpfButton));
         tpl.VisualTree = new FrameworkElementFactory(typeof(ContentPresenter));
         btn.Template = tpl;
-        btn.ContextMenu = SystemTrayService.BuildTrayContextMenu(app, OpenHubAction, _sysMedia);
+        btn.ContextMenuOpening += (_, e) => e.Handled = true;
+        btn.MouseRightButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            var screenPt = btn.PointToScreen(e.GetPosition(btn));
+            if (_trayPopup != null) _trayPopup.IsOpen = false;
+            SystemTrayService.DispatchNativeTrayClickAsync(app, rightClick: true, (int)screenPt.X, (int)screenPt.Y, OpenHubAction, fallbackApp =>
+            {
+                var fb = SystemTrayService.BuildMinimalFallbackMenu(fallbackApp, OpenHubAction);
+                fb.IsOpen = true;
+            });
+        };
         btn.Click += (_, _) =>
         {
             AppleDockAnimator.TriggerClickBounce(btn, downward: DockEdge == "top");
+            var screenPt = btn.PointToScreen(new System.Windows.Point(btn.ActualWidth / 2, btn.ActualHeight / 2));
             if (_trayPopup != null) _trayPopup.IsOpen = false;
-            SystemTrayService.ActivateTrayApp(app, OpenHubAction);
+            SystemTrayService.DispatchNativeTrayClickAsync(app, rightClick: false, (int)screenPt.X, (int)screenPt.Y, OpenHubAction);
         };
         return btn;
     }

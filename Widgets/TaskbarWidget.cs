@@ -418,12 +418,23 @@ public sealed class TaskbarWidget : WidgetShellWindow
             Background = WpfBrushes.Transparent,
             BorderThickness = new Thickness(0),
             Cursor = System.Windows.Input.Cursors.Hand,
-            ToolTip = $"{app.Name}\nClique: Abrir · Direito: Menu de funções"
+            ToolTip = $"{app.Name}\nClique: Abrir · Direito: Menu nativo do app"
         };
         var tpl = new ControlTemplate(typeof(WpfButton));
         tpl.VisualTree = new FrameworkElementFactory(typeof(ContentPresenter));
         btn.Template = tpl;
-        btn.ContextMenu = SystemTrayService.BuildTrayContextMenu(app, OpenHubAction, _sysMedia);
+        btn.ContextMenuOpening += (_, e) => e.Handled = true;
+        btn.MouseRightButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            var screenPt = btn.PointToScreen(e.GetPosition(btn));
+            if (_trayPopup != null) _trayPopup.IsOpen = false;
+            SystemTrayService.DispatchNativeTrayClickAsync(app, rightClick: true, (int)screenPt.X, (int)screenPt.Y, OpenHubAction, fallbackApp =>
+            {
+                var fb = SystemTrayService.BuildMinimalFallbackMenu(fallbackApp, OpenHubAction);
+                fb.IsOpen = true;
+            });
+        };
 
         btn.MouseEnter += (_, _) =>
         {
@@ -439,8 +450,9 @@ public sealed class TaskbarWidget : WidgetShellWindow
         {
             bool down = string.Equals(Cfg.TaskbarWidgetDock, "top", StringComparison.OrdinalIgnoreCase);
             AppleDockAnimator.TriggerClickBounce(btn, downward: down);
+            var screenPt = btn.PointToScreen(new System.Windows.Point(btn.ActualWidth / 2, btn.ActualHeight / 2));
             if (_trayPopup != null) _trayPopup.IsOpen = false;
-            SystemTrayService.ActivateTrayApp(app, OpenHubAction);
+            SystemTrayService.DispatchNativeTrayClickAsync(app, rightClick: false, (int)screenPt.X, (int)screenPt.Y, OpenHubAction);
         };
         return btn;
     }
